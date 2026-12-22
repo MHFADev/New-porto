@@ -4,7 +4,7 @@ import { WORLD_IMAGE_PREFIX, normalizeGithubProjectsMeta } from '@/lib/github-pr
 import type { GithubProjectsMeta, WorldMeta } from '@/lib/github-projects';
 import type { Meta } from '@/lib/images';
 import { TECH_ICONS, hasTechIcon, publicTechIcon, techIcon } from '@/lib/tech';
-import { normalizeProfile } from '@/lib/profile';
+import { LANYARD_IMAGE_PREFIX, normalizeProfile } from '@/lib/profile';
 import type { Profile } from '@/lib/profile';
 import { isAuthed, readCookie } from '@/lib/auth';
 import { addEnglishTranslations } from '@/lib/translate';
@@ -27,7 +27,7 @@ async function projectsWithMeta(meta: Meta) {
   return sortBySavedOrder(items, meta.projectOrder)
     // Section 06 scene images share this storage folder (prefixed names);
     // they are managed in the Jelajahi Dunia tab, not as photo projects.
-    .filter((f) => f.type === 'file' && IMAGE_EXT.test(f.name) && !f.name.startsWith(WORLD_IMAGE_PREFIX))
+    .filter((f) => f.type === 'file' && IMAGE_EXT.test(f.name) && !f.name.startsWith(WORLD_IMAGE_PREFIX) && !f.name.startsWith(LANYARD_IMAGE_PREFIX))
     .map((f) => ({
       name: f.name,
       url: imageUrl(projectPath(), f.name),
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
   // section 06 overrides, or the photo order; preserve whatever is already
   // stored instead of wiping it. A client that sends githubProjects
   // without its `world` key also preserves the stored world overrides.
-  const existing = githubProjects === undefined || projectOrder === undefined || world === undefined || !('world' in (githubProjects ?? {}))
+  const existing = githubProjects === undefined || projectOrder === undefined || world === undefined || profile?.lanyardPhoto === undefined || !('world' in (githubProjects ?? {}))
     ? await readMeta()
     : null;
   const projectNames = projects.map((p) => p.name).filter(Boolean);
@@ -109,7 +109,8 @@ export async function POST(req: NextRequest) {
     projects: {},
     certificates: {},
     techStack: (Array.isArray(techStack) ? techStack : []).filter(hasTechIcon),
-    profile: normalizeProfile(profile),
+    // Older admin clients do not send lanyardPhoto; keep the stored one.
+    profile: normalizeProfile(profile?.lanyardPhoto === undefined && existing ? { ...profile, lanyardPhoto: existing.profile.lanyardPhoto } : profile),
     githubProjects: normalizeGithubProjectsMeta({
       ...(githubProjects ?? existing?.githubProjects ?? {}),
       world: world ?? githubProjects?.world ?? existing?.githubProjects.world,
