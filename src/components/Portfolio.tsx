@@ -6,7 +6,7 @@ import type { RefObject } from 'react';
 import type { CSSProperties, ReactNode, SVGProps } from 'react';
 import { animate, onScroll, stagger } from 'animejs';
 import type { JSAnimation, ScrollObserver } from 'animejs';
-import { DEFAULT_PROFILE } from '@/lib/profile';
+import { DEFAULT_PROFILE, LANYARD_IMAGE_PREFIX } from '@/lib/profile';
 import { GITHUB_PROJECTS, WORLD_IMAGE_PREFIX, resolveWorldSection, visibleWorldScenes } from '@/lib/github-projects';
 import type { GithubProject, ResolvedWorldSection, VisibleWorldScene } from '@/lib/github-projects';
 import type { Profile } from '@/lib/profile';
@@ -1514,6 +1514,284 @@ function GlobeScene({ reduced, location }: { reduced: boolean; location: string 
   );
 }
 
+/* Lanyard ID card, our own lightweight version: DOM/CSS card + a small
+   pendulum simulation written straight to node transforms (no WebGL, no
+   three.js). Drag it and the strap stretches; release and it swings with
+   damping; a plain click/tap flips it front/back. Photo comes from the
+   admin Profil tab (profile.lanyardPhoto); without one an honest H.
+   placeholder shows. Physics pauses offscreen / hidden tab, and
+   reduced-motion gets a still, upright card with instant flip. */
+function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const strapRefs = useRef<(SVGPathElement | null)[]>([]);
+  const textPathRef = useRef<SVGTextPathElement>(null);
+  const reduced = useReducedMotion();
+  const near = useNearViewport(stageRef, '15% 0px');
+  const [flipped, setFlipped] = useState(false);
+  const flippedRef = useRef(false);
+  const sim = useRef({
+    theta: 0, omega: 0, stretch: 0, stretchVel: 0,
+    dragging: false, dragTheta: 0, dragStretch: 0,
+    downX: 0, downY: 0, downAt: 0, moved: 0, lastTheta: 0, lastAt: 0, dragOmega: 0,
+    tiltX: 0, tiltY: 0, tiltTargetX: 0, tiltTargetY: 0, introduced: false, raf: 0, last: 0,
+  });
+
+  const draw = useCallback(() => {
+    const stage = stageRef.current;
+    const card = cardRef.current;
+    if (!stage || !card) return;
+    const s = sim.current;
+    const w = stage.clientWidth;
+    const anchorX = w / 2;
+    const length = 168 + s.stretch;
+    const cardTopX = anchorX + Math.sin(s.theta) * length;
+    const cardTopY = Math.cos(s.theta) * length;
+    const cardW = card.offsetWidth;
+    const rot = (s.theta * 180) / Math.PI * 0.62;
+    const gloss = 50 + Math.sin(s.theta) * 90 + s.omega * 26;
+    card.style.transform = `translate(${cardTopX - cardW / 2}px, ${cardTopY}px) rotate(${rot}deg)`;
+    card.style.setProperty('--lanyard-gloss', `${clampTo(gloss, 4, 96)}%`);
+    card.style.setProperty('--lanyard-tilt-x', `${s.tiltX.toFixed(2)}deg`);
+    card.style.setProperty('--lanyard-tilt-y', `${s.tiltY.toFixed(2)}deg`);
+    // Strap: quadratic curve from the top anchor to the card clip, bowing
+    // opposite the swing so it reads as fabric, not a rigid rod.
+    const bow = -Math.sin(s.theta) * 26 - s.omega * 9;
+    const midX = (anchorX + cardTopX) / 2 + bow;
+    const midY = cardTopY / 2;
+    const d = `M ${anchorX} -6 Q ${midX} ${midY} ${cardTopX} ${cardTopY + 14}`;
+    strapRefs.current.forEach((path) => path?.setAttribute('d', d));
+  }, []);
+
+  useEffect(() => { draw(); }, [draw]);
+
+  useEffect(() => {
+    if (reduced || !near) return;
+    const s = sim.current;
+    if (!s.introduced) { s.introduced = true; s.theta = 0.55; s.omega = 0; }
+    let alive = true;
+    const tick = (now: number) => {
+      if (!alive) return;
+      const dt = Math.min(0.033, s.last ? (now - s.last) / 1000 : 1 / 60);
+      s.last = now;
+      const t = now / 1000;
+      if (s.dragging) {
+        const prev = s.theta;
+        s.theta += (s.dragTheta - s.theta) * Math.min(1, dt * 18);
+        s.stretch += (s.dragStretch - s.stretch) * Math.min(1, dt * 14);
+        s.omega = dt > 0 ? (s.theta - prev) / dt : 0;
+      } else {
+        // Pendulum + gentle breeze + stretch spring back to rest length.
+        const breeze = Math.sin(t * 0.7) * 0.055 + Math.sin(t * 1.63 + 1.2) * 0.03;
+        const accel = -(9.8 / 0.62) * Math.sin(s.theta) - 0.42 * s.omega + breeze;
+        s.omega += accel * dt;
+        s.theta += s.omega * dt;
+        s.stretchVel += (-90 * s.stretch - 9 * s.stretchVel) * dt;
+        s.stretch += s.stretchVel * dt;
+      }
+      s.tiltX += (s.tiltTargetX - s.tiltX) * Math.min(1, dt * 7);
+      s.tiltY += (s.tiltTargetY - s.tiltY) * Math.min(1, dt * 7);
+      draw();
+      s.raf = requestAnimationFrame(tick);
+    };
+    s.last = 0;
+    s.raf = requestAnimationFrame(tick);
+    const onVis = () => { s.last = 0; };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { alive = false; cancelAnimationFrame(s.raf); document.removeEventListener('visibilitychange', onVis); };
+  }, [near, reduced, draw]);
+
+  const flip = useCallback(() => {
+    flippedRef.current = !flippedRef.current;
+    setFlipped(flippedRef.current);
+  }, []);
+
+  const pointerAngle = (event: React.PointerEvent) => {
+    const stage = stageRef.current;
+    if (!stage) return { theta: 0, stretch: 0 };
+    const rect = stage.getBoundingClientRect();
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = Math.max(40, event.clientY - rect.top);
+    const dist = Math.hypot(dx, dy);
+    return {
+      theta: clampTo(Math.atan2(dx, dy), -1.15, 1.15),
+      stretch: clampTo(dist - 168 - 150, 0, 74),
+    };
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button > 0) return;
+    const s = sim.current;
+    s.dragging = true;
+    s.downX = event.clientX; s.downY = event.clientY;
+    s.downAt = performance.now(); s.moved = 0;
+    const a = pointerAngle(event);
+    s.dragTheta = a.theta; s.dragStretch = a.stretch;
+    s.lastTheta = s.theta; s.lastAt = performance.now(); s.dragOmega = 0;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const s = sim.current;
+    if (!s.dragging) {
+      if (event.pointerType !== 'touch' && !reduced) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        s.tiltTargetY = ((event.clientX - rect.left) / rect.width - 0.5) * 14;
+        s.tiltTargetX = -((event.clientY - rect.top) / rect.height - 0.5) * 10;
+      }
+      return;
+    }
+    s.moved = Math.max(s.moved, Math.hypot(event.clientX - s.downX, event.clientY - s.downY));
+    const a = pointerAngle(event);
+    s.dragTheta = a.theta; s.dragStretch = a.stretch;
+    const now = performance.now();
+    if (now > s.lastAt) s.dragOmega = (a.theta - s.lastTheta) / ((now - s.lastAt) / 1000);
+    s.lastTheta = a.theta; s.lastAt = now;
+    if (reduced) { s.theta = a.theta; s.stretch = a.stretch; draw(); }
+  };
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const s = sim.current;
+    if (!s.dragging) return;
+    s.dragging = false;
+    s.tiltTargetX = 0; s.tiltTargetY = 0;
+    const quickTap = s.moved < 7 && performance.now() - s.downAt < 450;
+    if (quickTap) flip();
+    else if (!reduced) s.omega = clampTo(s.dragOmega, -3, 3);
+    else { s.theta = 0; s.stretch = 0; draw(); }
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  };
+
+  const role = i18n.lang === 'id' ? profile.primaryRole : (profile.primaryRoleEn || profile.primaryRole);
+  const status = i18n.lang === 'id' ? profile.status : (profile.statusEn || profile.status);
+  const githubShort = profile.github.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const websiteShort = profile.website.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const strapText = 'MHILMI.MY.ID • TJKT • IT SUPPORT • FULL-STACK • '.repeat(3);
+
+  return (
+    <div ref={stageRef} className="lanyard-stage" data-testid="lanyard-stage">
+      <style>{`.lanyard-stage{position:relative;height:540px;overflow:visible}
+@media(max-width:640px){.lanyard-stage{height:510px}}
+.lanyard-anchor{position:absolute;top:-4px;left:50%;width:64px;height:14px;transform:translateX(-50%);border:3px solid var(--color-ink);border-radius:0 0 10px 10px;background:var(--color-active);z-index:3}
+.lanyard-strap{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1}
+.lanyard-band{stroke:var(--color-primary-container);stroke-width:30;stroke-linecap:round}
+.lanyard-band-edge{stroke:var(--color-ink);stroke-width:34;stroke-linecap:round;opacity:.0}
+.lanyard-band-text{fill:#fff;font:800 9.5px var(--font-jet),monospace;letter-spacing:.18em}
+.lanyard-card{position:absolute;top:0;left:0;width:224px;height:344px;z-index:2;cursor:grab;touch-action:pan-y;outline:none;will-change:transform;transform-origin:50% 0}
+.lanyard-card:active{cursor:grabbing}
+.lanyard-card:focus-visible{filter:drop-shadow(0 0 0 var(--color-active))}
+.lanyard-clip{position:absolute;top:-16px;left:50%;transform:translateX(-50%);width:54px;height:30px;border:3px solid var(--color-ink);border-radius:9px;background:linear-gradient(160deg,#f4f4f6,#9a9aa4 55%,#e8e8ec);z-index:4;display:grid;place-items:center}
+.lanyard-clip span{width:26px;height:8px;border:2.5px solid var(--color-ink);border-radius:99px;background:var(--color-surface)}
+.lanyard-flip{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .72s cubic-bezier(.2,.75,.25,1.12);transform:perspective(900px) rotateX(var(--lanyard-tilt-x,0deg)) rotateY(var(--lanyard-tilt-y,0deg))}
+.lanyard-flip.is-flipped{transform:perspective(900px) rotateX(var(--lanyard-tilt-x,0deg)) rotateY(calc(180deg + var(--lanyard-tilt-y,0deg)))}
+.lanyard-flip.is-reduced{transition:none}
+.lanyard-face{position:absolute;inset:0;border:3px solid var(--color-ink);border-radius:22px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:10px 12px 0 var(--color-ink);color:#000}
+.lanyard-front{background:linear-gradient(165deg,#fff 0%,#f3f0ff 58%,#e9ffd2 130%);display:flex;flex-direction:column;padding:14px 16px 12px}
+.lanyard-back{background:linear-gradient(165deg,#17121f,#241239 70%,#3a1a63);color:#fff;transform:rotateY(180deg);padding:20px 18px 16px;display:flex;flex-direction:column}
+.lanyard-head{display:flex;align-items:center;gap:10px}
+.lanyard-logo{font:900 30px/1 var(--font-space),sans-serif;letter-spacing:-.06em}
+.lanyard-logo span{color:var(--color-primary-container)}
+.lanyard-head-text{font:800 8.5px/1.5 var(--font-jet),monospace;letter-spacing:.22em;opacity:.65}
+.lanyard-chip{margin-left:auto;width:34px;height:25px;border:2.5px solid var(--color-ink);border-radius:6px;background:linear-gradient(140deg,#ffe97a,#e8b93c)}
+.lanyard-photo{position:relative;margin-top:12px;height:158px;border:3px solid var(--color-ink);border-radius:14px;overflow:hidden;background:var(--color-primary-container)}
+.lanyard-photo img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.lanyard-photo-empty{height:100%;display:grid;place-content:center;text-align:center;color:#fff;background:radial-gradient(circle at 30% 20%,#9a63ff,#5b21b6 70%)}
+.lanyard-photo-empty span{font:900 64px/1 var(--font-space),sans-serif}
+.lanyard-photo-empty small{font:800 8px var(--font-jet),monospace;letter-spacing:.24em;opacity:.8;margin-top:6px}
+.lanyard-status{position:absolute;left:8px;bottom:8px;display:inline-flex;align-items:center;gap:6px;background:#000;color:#c6ff33;border-radius:99px;padding:4px 9px;font:800 8.5px var(--font-jet),monospace;letter-spacing:.08em;text-transform:uppercase}
+.lanyard-status i{width:7px;height:7px;border-radius:50%;background:#c6ff33}
+.lanyard-name{margin-top:12px;font:900 19px/1.12 var(--font-space),sans-serif;letter-spacing:-.02em}
+.lanyard-role{margin-top:4px;font:700 11.5px/1.35 var(--font-manrope),sans-serif;opacity:.68}
+.lanyard-foot{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;font:800 9px var(--font-jet),monospace;letter-spacing:.18em}
+.lanyard-barcode{width:74px;height:22px;background:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 5px,#000 5px 8px,transparent 8px 10px)}
+.lanyard-gloss{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent calc(var(--lanyard-gloss,50%) - 26%),rgba(255,255,255,.34) var(--lanyard-gloss,50%),transparent calc(var(--lanyard-gloss,50%) + 26%));mix-blend-mode:screen}
+.lanyard-back-title{font:900 11px var(--font-jet),monospace;letter-spacing:.26em;color:#c6ff33}
+.lanyard-projects{margin-top:12px;display:grid;gap:8px;list-style:none;padding:0}
+.lanyard-projects li{display:grid;gap:0;border-bottom:1px solid rgba(255,255,255,.16);padding-bottom:6px}
+.lanyard-projects strong{font:900 15px var(--font-space),sans-serif}
+.lanyard-projects span{font-size:11.5px;opacity:.72}
+.lanyard-chips{margin-top:11px;display:flex;flex-wrap:wrap;gap:6px}
+.lanyard-chips span{border:2px solid #c6ff33;color:#c6ff33;border-radius:99px;padding:3px 9px;font:800 9.5px var(--font-jet),monospace}
+.lanyard-links{margin-top:auto;display:grid;gap:3px;font:700 11px var(--font-jet),monospace;opacity:.9}
+.lanyard-hint{position:absolute;bottom:0;left:0;right:0;text-align:center;font:800 9.5px var(--font-jet),monospace;letter-spacing:.24em;opacity:.55}
+`}</style>
+      <div className="lanyard-anchor" aria-hidden="true" />
+      <svg className="lanyard-strap" aria-hidden="true">
+        <path ref={(n) => { strapRefs.current[0] = n; }} className="lanyard-band" fill="none" />
+        <path ref={(n) => { strapRefs.current[1] = n; }} className="lanyard-band-edge" fill="none" />
+        <path id="lanyard-strap-path" ref={(n) => { strapRefs.current[2] = n; }} fill="none" stroke="none" />
+        <text className="lanyard-band-text"><textPath ref={textPathRef} href="#lanyard-strap-path" startOffset="9%">{strapText}</textPath></text>
+      </svg>
+      <div
+        ref={cardRef}
+        className="lanyard-card"
+        role="button"
+        tabIndex={0}
+        aria-pressed={flipped}
+        aria-label={i18n.lang === 'id'
+          ? `Kartu ID ${profile.name}. Seret untuk mengayun, klik atau Enter untuk membalik kartu.`
+          : `${profile.name} ID card. Drag to swing, click or press Enter to flip.`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onPointerLeave={() => { sim.current.tiltTargetX = 0; sim.current.tiltTargetY = 0; }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); flip(); }
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            if (!reduced) sim.current.omega += event.key === 'ArrowLeft' ? -1.6 : 1.6;
+          }
+        }}
+      >
+        <div className="lanyard-clip" aria-hidden="true"><span /></div>
+        <div className={`lanyard-flip ${flipped ? 'is-flipped' : ''} ${reduced ? 'is-reduced' : ''}`}>
+          <div className="lanyard-face lanyard-front">
+            <div className="lanyard-head">
+              <span className="lanyard-logo">H<span>.</span></span>
+              <span className="lanyard-head-text">ID CARD<br />{profile.locationShort.toUpperCase()}</span>
+              <span className="lanyard-chip" aria-hidden="true" />
+            </div>
+            <div className="lanyard-photo">
+              {profile.lanyardPhoto ? (
+                // eslint-disable-next-line @next/next/no-img-element -- admin-uploaded photo served by our image API
+                <img src={profile.lanyardPhoto} alt={profile.name} draggable={false} />
+              ) : (
+                <div className="lanyard-photo-empty" aria-hidden="true"><span>H.</span><small>{i18n.lang === 'id' ? 'FOTO DARI ADMIN' : 'PHOTO FROM ADMIN'}</small></div>
+              )}
+              <span className="lanyard-status"><i />{status}</span>
+            </div>
+            <div className="lanyard-name">{profile.name}</div>
+            <div className="lanyard-role">{role}</div>
+            <div className="lanyard-foot">
+              <span>TJKT · 2026</span>
+              <span className="lanyard-barcode" aria-hidden="true" />
+            </div>
+            <span className="lanyard-gloss" aria-hidden="true" />
+          </div>
+          <div className="lanyard-face lanyard-back" aria-hidden={!flipped}>
+            <div className="lanyard-back-title">{i18n.lang === 'id' ? 'PROYEK UNGGULAN' : 'FEATURED WORK'}</div>
+            <ul className="lanyard-projects">
+              <li><strong>Netly</strong><span>{i18n.lang === 'id' ? 'Simulator jaringan di HP' : 'Network simulator on phone'}</span></li>
+              <li><strong>Ramzy</strong><span>{i18n.lang === 'id' ? 'RAM & fokus Android' : 'Android RAM & focus'}</span></li>
+              <li><strong>PKL SSR</strong><span>{i18n.lang === 'id' ? 'Sistem PKL live' : 'Live internship system'}</span></li>
+              <li><strong>LensaREA</strong><span>{i18n.lang === 'id' ? 'Alat developer AI' : 'AI developer tool'}</span></li>
+            </ul>
+            <div className="lanyard-chips"><span>Next.js</span><span>MikroTik</span><span>Docker</span><span>Linux</span></div>
+            <div className="lanyard-links">
+              <span>{websiteShort}</span>
+              <span>{githubShort}</span>
+              <span>{profile.location}</span>
+            </div>
+            <span className="lanyard-gloss" aria-hidden="true" />
+          </div>
+        </div>
+      </div>
+      <p className="lanyard-hint" aria-hidden="true">
+        {i18n.lang === 'id' ? 'SERET · AYUN · KLIK BUAT BALIK' : 'DRAG · SWING · CLICK TO FLIP'}
+      </p>
+    </div>
+  );
+}
+
 function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; projectCount: number }) {
   const facts = [
     { key: 'name', label: <LocText idText="Nama" enText="Name" lang={i18n.lang} />, value: profile.name },
@@ -1531,8 +1809,8 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
         gradient={i18n.lang === 'id' ? ['kode'] : ['code']}
       />
 
-      <div className="grid lg:grid-cols-2 gap-10 lg:gap-20">
-        <Reveal delay={120}>
+      <div className="grid lg:grid-cols-12 gap-10 lg:gap-8 items-start">
+        <Reveal delay={120} className="lg:col-span-5">
           <div className="about-copy space-y-5 text-on-surface-variant/90 leading-relaxed text-base sm:text-lg">
             <p>
               I&rsquo;m {profile.name} — <LocText idText={profile.primaryRole} enText={profile.primaryRoleEn} lang={i18n.lang} />. <LocText idText={profile.about} enText={profile.aboutEn} lang={i18n.lang} />
@@ -1554,7 +1832,11 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
           </RevealGroup>
         </Reveal>
 
-        <Reveal delay={240}>
+        <Reveal delay={180} className="lg:col-span-3">
+          <LanyardCard profile={profile} i18n={i18n} />
+        </Reveal>
+
+        <Reveal delay={240} className="lg:col-span-4">
           <dl className="fact-card border-[3px] border-ink rounded-[1.75rem] bg-yellow divide-y-[3px] divide-ink overflow-hidden text-ink">
             {facts.map((f, index) => (
               <div key={f.key} className={`flex items-center justify-between gap-6 px-6 py-4 ${index === facts.length - 1 ? 'bg-lime' : ''}`}>
@@ -3339,7 +3621,7 @@ function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubPro
       .then((list) => {
         // Section 06 scene uploads share the photo storage folder with a
         // reserved prefix; they belong to the Jelajahi Dunia tab only.
-        const photos = Array.isArray(list) ? list.filter((p) => !String(p?.name ?? '').startsWith(WORLD_IMAGE_PREFIX)) : [];
+        const photos = Array.isArray(list) ? list.filter((p) => { const n = String(p?.name ?? ''); return !n.startsWith(WORLD_IMAGE_PREFIX) && !n.startsWith(LANYARD_IMAGE_PREFIX); }) : [];
         if (live) setProjects(photos.length ? photos : FALLBACK_PROJECTS);
       })
       .catch(() => live && setProjects(FALLBACK_PROJECTS));
