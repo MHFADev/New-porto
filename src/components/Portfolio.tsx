@@ -4306,207 +4306,435 @@ function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubPro
 
 /* Section 06 catalogue + admin overrides live in @/lib/github-projects;
    the root component fetches overrides via /api/github-projects and the
-   static defaults render first / stay as fallback on any failure. */
+   static defaults render first / stay as fallback on any failure.
+   Presentation: an original concave carousel — the scene cards form a
+   gallery wall curving around the viewer. One shared position drives
+   everything: intro (-1) -> scenes (0..n-1) -> finale (n). Page scroll
+   deltas scrub it while the section is pinned; drag, buttons, side-card
+   clicks, keyboard and idle auto-slide move the same target, so nothing
+   jumps when control changes hands. No wheel hijack. */
 function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedWorldSection; scenes: VisibleWorldScene[] }) {
+  const total = scenes.length;
   const sectionRef = useRef<HTMLElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const cardsLayerRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<(HTMLElement | null)[]>([]);
+  const copyRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const parRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const dimRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const introRef = useRef<HTMLDivElement>(null);
+  const finaleRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(-1);
+  const glowRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
+  const near = useNearViewport(sectionRef, '15% 0px');
+  const [active, setActive] = useState(0);
   const scenesKey = scenes.map((scene) => `${scene.slug}:${scene.img}`).join('|');
 
+  const posRef = useRef(-1);
+  const targetRef = useRef(-1);
+  const velocityRef = useRef(0);
+  const autoDirRef = useRef<1 | -1>(1);
+  const lastScrollRef = useRef(0);
+  const scrollYRef = useRef(0);
+  const velSmoothRef = useRef(0);
+  const blurRef = useRef(0);
+  const dragRef = useRef<{ id: number; startX: number; lastX: number; lastT: number; moved: boolean; captured: boolean } | null>(null);
+  const focusRef = useRef(false);
+  const lastInteractRef = useRef(0);
+  const suppressClickRef = useRef(0);
+  const activeRef = useRef(0);
+  const scenesRef = useRef(scenes);
   useEffect(() => {
-    const section = sectionRef.current;
-    const track = trackRef.current;
-    const sticky = stickyRef.current;
-    if (!section || !track || !sticky || reduced) return;
-    const cards = Array.from(track.querySelectorAll<HTMLElement>('.world-card'));
+    scenesRef.current = scenes;
+  });
 
-    // Layout is measured only on mount/resize; per-frame work reads nothing from the DOM.
-    let travel = 0;
-    let centers: number[] = [];
-    let widths: number[] = [];
-    let raf = 0;
-    let skew = 0;
-    let lastX = 0;
-    let isStatic = false;
-    let lastActive = -2;
-    const lastFocus: number[] = [];
-    const lastPar: number[] = [];
-    const dims = cards.map((card) => card.querySelector<HTMLElement>('.world-dim'));
-    const pars = cards.map((card) => card.querySelector<HTMLElement>('.world-parallax'));
+  const clampPos = useCallback(
+    (v: number) => Math.max(-1, Math.min(total, v)),
+    [total],
+  );
 
-    const measure = () => {
-      const vw = window.innerWidth;
-      travel = Math.max(0, track.scrollWidth - vw + vw * 0.12);
-      centers = cards.map((card) => card.offsetLeft + card.offsetWidth / 2);
-      widths = cards.map((card) => card.offsetWidth);
-    };
+  const spacing = useCallback(() => {
+    const el = stageRef.current;
+    if (!el) return 420;
+    const v = parseFloat(getComputedStyle(el).getPropertyValue('--ws'));
+    return Number.isFinite(v) && v > 0 ? v : 420;
+  }, []);
 
-    const reset = () => {
-      track.style.transform = '';
-      cards.forEach((card, i) => {
-        card.style.removeProperty('scale');
-        dims[i]?.style.removeProperty('opacity');
-        pars[i]?.style.removeProperty('translate');
-      });
-      sticky.style.removeProperty('--world-accent');
-      lastFocus.length = 0;
-      lastPar.length = 0;
-      skew = 0;
-      lastX = 0;
-    };
+  const render = useCallback(() => {
+    const gap = spacing();
+    const pos = posRef.current;
+    const blur = blurRef.current;
+    scenesRef.current.forEach((_, i) => {
+      const el = cardRefs.current[i];
+      if (!el) return;
+      const rel = i - pos;
+      const dist = Math.abs(rel);
+      const focus = clamp01(1 - dist);
+      // Concave wall: neighbours swing around the viewer on an arc —
+      // pushed sideways, rotated to face the centre, dropped back in z
+      // and dipped along the curve.
+      const x = rel * gap;
+      const y = Math.pow(Math.min(dist, 3), 1.6) * 16;
+      const z = -Math.min(dist, 3) * 190;
+      const rotateY = clampTo(-rel * 30, -58, 58);
+      const scale = 1 - Math.min(dist, 3) * 0.055;
+      el.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(0)}px) rotateY(${rotateY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+      el.style.opacity = dist > 3.2 ? '0' : String(Math.max(0.22, 1 - Math.max(0, dist - 1.4) * 0.42));
+      el.style.zIndex = String(60 - Math.round(dist * 10));
+      el.style.visibility = dist > 3.3 ? 'hidden' : 'visible';
+      el.style.pointerEvents = dist > 2.6 ? 'none' : 'auto';
+      // Motion blur lives on the cards only (cap 6px, set by the tick
+      // loop from scroll velocity); fog dims the curved-away neighbours.
+      const bright = 1 - Math.min(dist, 2.4) * 0.16;
+      el.style.filter = blur > 0.15 ? `blur(${blur.toFixed(2)}px) brightness(${bright.toFixed(2)})` : `brightness(${bright.toFixed(2)})`;
+      const dim = dimRefs.current[i];
+      if (dim) dim.style.opacity = String((1 - focus) * 0.5);
+      const par = parRefs.current[i];
+      if (par) par.style.translate = `${clampTo(-rel * 34, -52, 52).toFixed(1)}px 0`;
+      const copy = copyRefs.current[i];
+      if (copy) {
+        copy.style.opacity = String(0.25 + focus * 0.75);
+        copy.style.translate = `0 ${((1 - focus) * 20).toFixed(1)}px`;
+      }
+    });
 
-    const frame = () => {
-      raf = 0;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      if (vw < 900) {
-        // Narrow screens use the native horizontal scroller (see CSS).
-        if (!isStatic) {
-          reset();
-          isStatic = true;
-          lastActive = -2;
-          setActive(-1);
-        }
+    // Intro / finale overlays ride the same position: intro owns -1,
+    // finale owns `total`; both fade and drift as scenes take over.
+    const introT = clamp01(1 - (pos + 1));
+    if (introRef.current) {
+      introRef.current.style.opacity = String(introT);
+      introRef.current.style.translate = `${(-(1 - introT) * 56).toFixed(1)}px 0`;
+      introRef.current.style.pointerEvents = introT > 0.6 ? 'auto' : 'none';
+      introRef.current.style.visibility = introT <= 0.02 ? 'hidden' : 'visible';
+    }
+    const finaleT = clamp01(pos - (total - 1));
+    if (finaleRef.current) {
+      finaleRef.current.style.opacity = String(finaleT);
+      finaleRef.current.style.translate = `${((1 - finaleT) * 56).toFixed(1)}px 0`;
+      finaleRef.current.style.pointerEvents = finaleT > 0.6 ? 'auto' : 'none';
+      finaleRef.current.style.visibility = finaleT <= 0.02 ? 'hidden' : 'visible';
+    }
+    if (progressRef.current) {
+      progressRef.current.style.transform = `scaleX(${clamp01((pos + 1) / (total + 1)).toFixed(4)})`;
+    }
+    const idx = Math.max(0, Math.min(total - 1, Math.round(pos)));
+    if (idx !== activeRef.current) {
+      activeRef.current = idx;
+      setActive(idx);
+    }
+    const accent = scenesRef.current[idx]?.accent;
+    if (glowRef.current && accent) glowRef.current.style.background = `radial-gradient(closest-side, ${accent}40, transparent 72%)`;
+    if (stickyRef.current && accent) stickyRef.current.style.setProperty('--world-accent', accent);
+  }, [spacing, total]);
+
+  const goTo = useCallback(
+    (index: number) => {
+      lastInteractRef.current = performance.now();
+      velocityRef.current = 0;
+      targetRef.current = clampPos(index);
+      if (reduced) {
+        posRef.current = targetRef.current;
+        render();
+      }
+    },
+    [clampPos, reduced, render],
+  );
+
+  const step = useCallback(
+    (dir: 1 | -1) => goTo(Math.round(targetRef.current) + dir),
+    [goTo],
+  );
+
+  // Scene set changed via admin overrides: keep the position in range.
+  useEffect(() => {
+    targetRef.current = clampPos(targetRef.current);
+    posRef.current = clampPos(posRef.current);
+    render();
+    const onResize = () => render();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [render, scenesKey]);
+
+  // Page scroll scrubs the carousel while the section is pinned: scroll
+  // deltas move the shared target, the page itself scrolls normally
+  // through the tall section and out the other side.
+  useEffect(() => {
+    if (reduced || total < 1) return;
+    scrollYRef.current = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const delta = y - scrollYRef.current;
+      scrollYRef.current = y;
+      const sectionEl = sectionRef.current;
+      const sticky = stickyRef.current;
+      if (!sectionEl || !sticky || delta === 0) return;
+      const rect = sectionEl.getBoundingClientRect();
+      const stuck = rect.top <= 1 && rect.bottom >= sticky.offsetHeight - 1;
+      if (!stuck) return;
+      const travel = Math.max(1, sectionEl.offsetHeight - sticky.offsetHeight);
+      const pxPerStage = travel / (total + 1);
+      const proposed = targetRef.current + delta / pxPerStage;
+      // Absolute stage for this scroll offset. Scroll deltas that would
+      // overshoot it (entering the pin mid-step, re-entering after a fast
+      // fling past the end) land exactly on it, while a deliberate offset
+      // from drag/buttons/auto-slide is preserved.
+      const absolute = -1 + clamp01(-rect.top / travel) * (total + 1);
+      if (Math.abs(delta) > window.innerHeight * 1.2) {
+        // Anchor jump or coalesced fast fling landing inside the pin:
+        // resync to the absolute stage instead of dropping the movement.
+        targetRef.current = absolute;
+        velocityRef.current = 0;
+        lastScrollRef.current = performance.now();
         return;
       }
-      isStatic = false;
+      if (delta > 0 && proposed > absolute && targetRef.current <= absolute) targetRef.current = absolute;
+      else if (delta < 0 && proposed < absolute && targetRef.current >= absolute) targetRef.current = absolute;
+      else targetRef.current = clampPos(proposed);
+      velocityRef.current = 0;
+      lastScrollRef.current = performance.now();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [clampPos, reduced, total]);
 
-      const range = Math.max(1, section.offsetHeight - vh);
-      const progress = clamp01(-section.getBoundingClientRect().top / range);
-      const x = -travel * progress;
-      // Skew eases toward the horizontal speed, then relaxes to 0 once scrolling stops.
-      skew += (clampTo((x - lastX) * -0.07, -4, 4) - skew) * 0.2;
-      lastX = x;
-      track.style.transform = `translate3d(${x.toFixed(1)}px,0,0) skewX(${skew.toFixed(2)}deg)`;
-      if (progressRef.current) progressRef.current.style.transform = `scaleX(${progress})`;
-
-      let best = -1;
-      let bestFocus = 0;
-      cards.forEach((card, i) => {
-        const d = (centers[i] + x - vw / 2) / (vw * 0.55);
-        const focus = clamp01(1 - Math.abs(d));
-        const reach = widths[i] * 0.085;
-        const par = Math.round(clampTo(-d * widths[i] * 0.09, -reach, reach) * 2) / 2;
-        const f = Math.round(focus * 200) / 200;
-        if (f !== lastFocus[i]) {
-          lastFocus[i] = f;
-          card.style.scale = String(0.92 + f * 0.08);
-          const dim = dims[i];
-          if (dim) dim.style.opacity = String((1 - f) * 0.55);
+  useEffect(() => {
+    if (!near || reduced) return;
+    const layerEl = cardsLayerRef.current;
+    let raf = 0;
+    let last = performance.now();
+    let prevPos = posRef.current;
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      if (!dragRef.current) {
+        if (Math.abs(velocityRef.current) > 0.35) {
+          posRef.current = clampPos(posRef.current + velocityRef.current * dt);
+          targetRef.current = posRef.current;
+          velocityRef.current *= Math.exp(-dt * 2.4);
+          if (Math.abs(velocityRef.current) <= 0.35) {
+            velocityRef.current = 0;
+            targetRef.current = clampPos(Math.round(posRef.current));
+          }
+        } else {
+          // Idle auto-slide between scenes only (intro/finale are reading
+          // stops); ping-pongs, pauses on scroll/drag/focus.
+          const inScenes = targetRef.current > -0.15 && targetRef.current < total - 0.85;
+          const idle = now - lastInteractRef.current > 4000 && now - lastScrollRef.current > 4000;
+          if (idle && inScenes && !focusRef.current && total > 1) {
+            targetRef.current = Math.max(0, Math.min(total - 1, targetRef.current + autoDirRef.current * dt * 0.22));
+            if (targetRef.current >= total - 1 && autoDirRef.current === 1) {
+              autoDirRef.current = -1;
+              lastInteractRef.current = now - 2200;
+            } else if (targetRef.current <= 0 && autoDirRef.current === -1) {
+              autoDirRef.current = 1;
+              lastInteractRef.current = now - 2200;
+            }
+          }
+          const diff = targetRef.current - posRef.current;
+          const scrubbing = now - lastScrollRef.current < 250;
+          posRef.current += diff * (1 - Math.exp(-dt * (scrubbing ? 11 : 6.5)));
+          if (Math.abs(diff) < 0.0015) posRef.current = targetRef.current;
         }
-        if (par !== lastPar[i]) {
-          lastPar[i] = par;
-          const layer = pars[i];
-          if (layer) layer.style.translate = `${par}px 0`;
-        }
-        if (focus > bestFocus) {
-          bestFocus = focus;
-          best = i;
-        }
-      });
-      const next = bestFocus > 0.45 ? best : -1;
-      if (next !== lastActive) {
-        lastActive = next;
-        setActive(next);
-        if (next >= 0 && scenes[next]) sticky.style.setProperty('--world-accent', scenes[next].accent);
-        else sticky.style.removeProperty('--world-accent');
       }
-      if (Math.abs(skew) > 0.02) raf = requestAnimationFrame(frame);
+      // Motion blur from position velocity (scroll, drag throw, auto):
+      // proportional, capped at 6px, cleared at rest. Slight stretch +
+      // skew on the card layer sells the direction of travel.
+      const vel = (posRef.current - prevPos) / dt;
+      prevPos = posRef.current;
+      velSmoothRef.current += (vel - velSmoothRef.current) * 0.35;
+      const speed = Math.abs(velSmoothRef.current);
+      blurRef.current = Math.max(0, Math.min(6, (speed - 0.55) * 2.6));
+      const layer = cardsLayerRef.current;
+      if (layer) {
+        if (blurRef.current < 0.15) {
+          layer.style.transform = '';
+        } else {
+          const stretch = 1 + Math.min(0.03, speed * 0.009);
+          const skew = clampTo(-velSmoothRef.current * 1.2, -3.5, 3.5);
+          layer.style.transform = `scaleX(${stretch.toFixed(3)}) skewX(${skew.toFixed(2)}deg)`;
+        }
+      }
+      render();
+      raf = requestAnimationFrame(tick);
     };
-
-    const queue = () => {
-      if (!raf) raf = requestAnimationFrame(frame);
-    };
-    const onResize = () => {
-      measure();
-      queue();
-    };
-
-    measure();
-    frame();
-    if ('fonts' in document) document.fonts.ready.then(onResize);
-    window.addEventListener('scroll', queue, { passive: true });
-    window.addEventListener('resize', onResize);
+    raf = requestAnimationFrame(tick);
     return () => {
-      window.removeEventListener('scroll', queue);
-      window.removeEventListener('resize', onResize);
       cancelAnimationFrame(raf);
-      reset();
+      blurRef.current = 0;
+      if (layerEl) layerEl.style.transform = '';
     };
-    // scenesKey: re-measure when admin overrides change the scene set.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduced, scenesKey]);
+  }, [clampPos, near, reduced, render, total]);
 
-  const jumpTo = (index: number) => {
-    const section = sectionRef.current;
-    const track = trackRef.current;
-    const card = track?.querySelectorAll<HTMLElement>('.world-card')[index];
-    if (!section || !track || !card) return;
-    const vw = window.innerWidth;
-    const range = Math.max(1, section.offsetHeight - window.innerHeight);
-    const travel = Math.max(0, track.scrollWidth - vw + vw * 0.12);
-    const needed = clampTo(card.offsetLeft + card.offsetWidth / 2 - vw / 2, 0, travel);
-    const top = section.getBoundingClientRect().top + window.scrollY + (travel ? needed / travel : 0) * range;
-    window.scrollTo({ top, behavior: reduced ? 'auto' : 'smooth' });
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    dragRef.current = { id: e.pointerId, startX: e.clientX, lastX: e.clientX, lastT: performance.now(), moved: false, captured: false };
+    velocityRef.current = 0;
+    lastInteractRef.current = performance.now();
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    const now = performance.now();
+    const dx = e.clientX - drag.lastX;
+    if (Math.abs(e.clientX - drag.startX) > 6) {
+      drag.moved = true;
+      if (!drag.captured) {
+        drag.captured = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+    }
+    if (dx !== 0) {
+      const gap = spacing();
+      posRef.current = clampPos(posRef.current - dx / gap);
+      targetRef.current = posRef.current;
+      const dt = Math.max(1, now - drag.lastT) / 1000;
+      const v = -(dx / gap) / dt;
+      velocityRef.current = velocityRef.current * 0.65 + v * 0.35;
+      drag.lastX = e.clientX;
+      drag.lastT = now;
+      lastInteractRef.current = now;
+      if (reduced) render();
+    }
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    dragRef.current = null;
+    lastInteractRef.current = performance.now();
+    if (drag.moved) suppressClickRef.current = performance.now();
+    if (reduced || Math.abs(velocityRef.current) <= 0.35) {
+      velocityRef.current = 0;
+      targetRef.current = clampPos(Math.round(posRef.current));
+      if (reduced) {
+        posRef.current = targetRef.current;
+        render();
+      }
+    }
+  };
+
+  const onCardClick = (e: React.MouseEvent, index: number) => {
+    if (e.timeStamp - suppressClickRef.current < 250) return;
+    if (Math.abs(index - posRef.current) > 0.5) goTo(index);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      step(1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      step(-1);
+    }
   };
 
   // Every scene hidden in admin: drop the section entirely instead of
   // leaving an empty pinned shell behind.
-  if (!scenes.length) return null;
+  if (!total) return null;
+
+  const initialTransform = (i: number) => {
+    const rel = i + 1;
+    const dist = Math.abs(rel);
+    const y = Math.pow(Math.min(dist, 3), 1.6) * 16;
+    const z = -Math.min(dist, 3) * 190;
+    const rotateY = clampTo(-rel * 30, -58, 58);
+    const scale = 1 - Math.min(dist, 3) * 0.055;
+    return `translate(-50%, -50%) translate3d(calc(var(--ws) * ${rel}), ${y.toFixed(1)}px, ${z.toFixed(0)}px) rotateY(${rotateY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+  };
 
   return (
-    <section id="story" ref={sectionRef} data-static={reduced ? 'true' : undefined} className="world-section relative border-y border-line-strong scroll-mt-16">
-      <div ref={stickyRef} className="world-sticky sticky top-0 h-screen overflow-hidden flex items-center">
+    <section
+      id="story"
+      ref={sectionRef}
+      data-static={reduced ? 'true' : undefined}
+      className="world-section relative border-y border-line-strong scroll-mt-16"
+      style={{ '--world-stages': total + 1 } as CSSProperties}
+    >
+      <div ref={stickyRef} className="world-sticky sticky top-0 h-svh overflow-hidden">
         <div className="absolute inset-0 world-grid pointer-events-none" aria-hidden="true" />
-        <div className="absolute left-5 sm:left-8 top-24 z-20 flex items-center gap-4 font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em] text-on-surface-variant">
+        <div ref={glowRef} className="world-glow" aria-hidden="true" />
+        <div className="absolute left-5 sm:left-8 top-20 sm:top-24 z-30 flex items-center gap-4 font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em] text-on-surface-variant">
           <span className="text-yellow">06</span>
           <span><LocText idText="JELAJAHI DUNIA" enText="SCROLL THE WORLD" lang={i18n.lang} /></span>
           <span className="hidden sm:block w-24 h-px bg-line-strong" />
         </div>
-        <div ref={trackRef} className="world-track relative flex items-stretch gap-8 sm:gap-12 px-[7vw] will-change-transform">
-          <article className="world-intro shrink-0 flex flex-col justify-center w-[84vw] lg:w-[62vw] xl:w-[48vw] pr-6">
+        <div className="absolute right-5 sm:right-8 top-20 sm:top-24 z-30 font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em] text-on-surface-variant" aria-hidden="true">
+          {String(active + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
+        </div>
+
+        <div
+          ref={stageRef}
+          role="region"
+          aria-roledescription="carousel"
+          aria-label={i18n.lang === 'id' ? 'Jelajahi dunia, dinding galeri melengkung. Seret atau gunakan tombol panah.' : 'Scroll the world, a curved gallery wall. Drag or use the arrow keys.'}
+          className="world-stage absolute inset-0 select-none [--ws:62vw] sm:[--ws:400px] lg:[--ws:470px] xl:[--ws:520px]"
+          onFocus={() => { focusRef.current = true; }}
+          onBlur={() => { focusRef.current = false; lastInteractRef.current = performance.now(); }}
+        >
+          <div
+            ref={cardsLayerRef}
+            tabIndex={0}
+            role="group"
+            aria-label={i18n.lang === 'id' ? 'Kartu scene. Tombol panah kiri dan kanan berpindah scene.' : 'Scene cards. Left and right arrow keys move between scenes.'}
+            className="absolute inset-0 cursor-grab touch-pan-y outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[#c6ff33] active:cursor-grabbing"
+            style={{ perspective: '1150px' }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onKeyDown={onKeyDown}
+          >
+            {scenes.map((scene, index) => (
+              <article
+                key={scene.slug}
+                ref={(el) => { cardRefs.current[index] = el; }}
+                className="world-card"
+                style={{ '--scene-accent': scene.accent, transform: initialTransform(index) } as CSSProperties}
+                onClick={(e) => onCardClick(e, index)}
+                aria-current={active === index ? 'true' : undefined}
+              >
+                <div className="world-card-image">
+                  <div
+                    ref={(el) => { parRefs.current[index] = el; }}
+                    className="world-parallax"
+                  >
+                    <SmartImage src={scene.img} alt={`${scene.title.en} — field work`} loading="lazy" className="absolute inset-0 w-full h-full object-cover" fallback={<ProjectFallback name={scene.title.en} />} />
+                  </div>
+                  <div ref={(el) => { dimRefs.current[index] = el; }} className="world-dim" aria-hidden="true" />
+                  <div className="world-card-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</div>
+                </div>
+                <div ref={(el) => { copyRefs.current[index] = el; }} className="world-card-copy">
+                  <p className="font-mono text-[10px] sm:text-xs font-bold tracking-[.18em] uppercase" style={{ color: scene.accent }}><LocText idText={scene.eyebrowEdited ? scene.eyebrow.id : scene.eyebrow.id.replace(/^\d+/, String(index + 1).padStart(2, '0'))} enText={scene.eyebrowEdited ? scene.eyebrow.en : scene.eyebrow.en.replace(/^\d+/, String(index + 1).padStart(2, '0'))} lang={i18n.lang} /></p>
+                  <h3 className="font-display font-black text-xl sm:text-3xl tracking-[-.03em] text-cotton mt-2"><LocText idText={scene.title.id} enText={scene.title.en} lang={i18n.lang} /></h3>
+                  <p className="text-on-surface-variant mt-2 text-sm sm:text-base leading-relaxed max-w-xl world-card-body"><LocText idText={scene.body.id} enText={scene.body.en} lang={i18n.lang} /></p>
+                  <div className="flex flex-wrap gap-2 mt-4">
+                    {scene.tags.map((tag, tagIndex) => <span key={`${tag.en}-${tagIndex}`} className="world-tag"><LocText idText={tag.id} enText={tag.en} lang={i18n.lang} /></span>)}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div ref={introRef} className="world-intro">
             <span className="world-kicker"><LocText idText={section.kicker.id} enText={section.kicker.en} lang={i18n.lang} /></span>
-            <h2 className="font-display font-black tracking-[-0.055em] text-[clamp(3.4rem,8vw,7.8rem)] leading-[.9] text-cotton mt-5">
+            <h2 className="font-display font-black tracking-[-0.055em] text-[clamp(2.7rem,6.5vw,5.6rem)] leading-[.92] text-cotton mt-5">
               {section.headingEdited
                 ? <span className="whitespace-pre-line"><LocText idText={section.heading.id} enText={section.heading.en} lang={i18n.lang} /></span>
                 : i18n.lang === 'id' ? <>KERJA<br />NYATA.<br /><span className="text-pink">DUNIA</span> NYATA.</> : i18n.lang === 'en' ? <>REAL<br />WORK.<br /><span className="text-pink">REAL</span> WORLD.</> : <LocText idText={section.heading.id} enText={section.heading.en} lang={i18n.lang} />}
             </h2>
-            <p className="mt-7 max-w-lg text-on-surface-variant text-base sm:text-lg leading-relaxed">
+            <p className="mt-6 max-w-md text-on-surface-variant text-base sm:text-lg leading-relaxed">
               <LocText idText={section.intro.id} enText={section.intro.en} lang={i18n.lang} />
             </p>
-            <div className="mt-8 flex items-center gap-3 font-mono text-[11px] font-bold tracking-[.18em] text-cyan">
+            <div className="mt-7 flex items-center gap-3 font-mono text-[11px] font-bold tracking-[.18em] text-cyan">
               <LocText idText="TERUS GULIR" enText="KEEP SCROLLING" lang={i18n.lang} /> <span className="text-2xl">→</span>
             </div>
-          </article>
+          </div>
 
-          {scenes.map((scene, index) => (
-            <article
-              key={scene.slug}
-              className={`world-card world-card-${index + 1} shrink-0 w-[84vw] sm:w-[70vw] lg:w-[56vw] xl:w-[46rem]`}
-              style={{ '--scene-accent': scene.accent } as CSSProperties}
-            >
-              <div className="world-card-image">
-                <div className="world-dim" aria-hidden="true" />
-                <div className="world-parallax">
-                  <SmartImage src={scene.img} alt={`${scene.title.en} — field work`} loading="eager" className="absolute inset-0 w-full h-full object-cover" fallback={<ProjectFallback name={scene.title.en} />} />
-                </div>
-                <div className="world-card-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</div>
-              </div>
-              <div className="world-card-copy">
-                <p className="font-mono text-[10px] sm:text-xs font-bold tracking-[.18em] uppercase" style={{ color: scene.accent }}><LocText idText={scene.eyebrowEdited ? scene.eyebrow.id : scene.eyebrow.id.replace(/^\d+/, String(index + 1).padStart(2, '0'))} enText={scene.eyebrowEdited ? scene.eyebrow.en : scene.eyebrow.en.replace(/^\d+/, String(index + 1).padStart(2, '0'))} lang={i18n.lang} /></p>
-                <h3 className="font-display font-black text-2xl sm:text-4xl tracking-[-.03em] text-cotton mt-3"><LocText idText={scene.title.id} enText={scene.title.en} lang={i18n.lang} /></h3>
-                <p className="text-on-surface-variant mt-3 leading-relaxed max-w-xl"><LocText idText={scene.body.id} enText={scene.body.en} lang={i18n.lang} /></p>
-                <div className="flex flex-wrap gap-2 mt-5">
-                  {scene.tags.map((tag, tagIndex) => <span key={`${tag.en}-${tagIndex}`} className="world-tag"><LocText idText={tag.id} enText={tag.en} lang={i18n.lang} /></span>)}
-                </div>
-              </div>
-            </article>
-          ))}
-
-          <article className="world-finale shrink-0 w-[84vw] lg:w-[48vw] flex flex-col items-start justify-center pr-[8vw]">
+          <div ref={finaleRef} className="world-finale" style={{ opacity: 0, visibility: 'hidden' }}>
             <div className="finale-face" aria-hidden="true"><span>•</span><span>ᴗ</span><span>•</span></div>
             <p className="world-kicker mt-7"><LocText idText="TUJUAN AKHIR" enText="FINAL DESTINATION" lang={i18n.lang} /></p>
             <h2 className="font-display font-black tracking-[-.05em] text-4xl sm:text-6xl text-cotton mt-4">{section.finaleEdited
@@ -4515,7 +4743,7 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
             <a href="#contact" className="cartoon-button cartoon-button-primary inline-flex items-center gap-2 mt-8 rounded-full px-7 py-3.5 text-sm font-black">
               <LocText idText="Wujudkan sekarang" enText="Let's make it real" lang={i18n.lang} /> <ArrowUpRightIcon className="w-4 h-4" />
             </a>
-          </article>
+          </div>
         </div>
 
         <nav className="world-steps" aria-label="Journey scenes">
@@ -4523,7 +4751,7 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
             <button
               key={scene.slug}
               type="button"
-              onClick={() => jumpTo(index)}
+              onClick={() => goTo(index)}
               aria-current={active === index ? 'step' : undefined}
               aria-label={`Scene ${index + 1}: ${scene.short.en}`}
               className="world-step"
@@ -4534,7 +4762,11 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
             </button>
           ))}
         </nav>
-        <div className="world-progress-wrap absolute bottom-6 left-[7vw] right-[7vw] h-1 rounded-full bg-line-strong overflow-hidden">
+        <div className="world-nav-btns">
+          <button type="button" onClick={() => step(-1)} aria-label={i18n.lang === 'id' ? 'Scene sebelumnya' : 'Previous scene'} className="world-nav-btn">←</button>
+          <button type="button" onClick={() => step(1)} aria-label={i18n.lang === 'id' ? 'Scene berikutnya' : 'Next scene'} className="world-nav-btn">→</button>
+        </div>
+        <div className="world-progress-wrap absolute bottom-5 left-[7vw] right-[7vw] h-1 rounded-full bg-line-strong overflow-hidden">
           <div ref={progressRef} className="world-progress h-full origin-left" style={{ transform: 'scaleX(0)' }} />
         </div>
       </div>
