@@ -25,6 +25,9 @@ export type Profile = {
   linkedin: string;
   website: string;
   cvFileName: string;
+  /** Lanyard ID-card photo URL uploaded from the admin Profil tab
+   *  (optional in old meta.json; '' = placeholder card). */
+  lanyardPhoto?: string;
   extraLinks: { label: string; url: string }[];
 };
 
@@ -47,8 +50,15 @@ export const DEFAULT_PROFILE: Profile = {
   linkedin: 'https://linkedin.com/in/mhilmifa',
   website: 'https://hilmi.my.id',
   cvFileName: '',
+  lanyardPhoto: '',
   extraLinks: [],
 };
+
+/** Reserved storage prefix for the lanyard photo: it shares the photo
+ *  folder but is filtered out of the photo-project lists. */
+export const LANYARD_IMAGE_PREFIX = 'lanyard-';
+
+const LANYARD_PHOTO_RE = /^\/api\/images\/[^?#]*lanyard-[a-z0-9._-]+\.(?:jpe?g|png|webp|avif|gif)$/i;
 
 export function normalizeProfile(value: unknown): Profile {
   if (!value || typeof value !== 'object') return DEFAULT_PROFILE;
@@ -77,6 +87,7 @@ export function normalizeProfile(value: unknown): Profile {
     linkedin: text('linkedin'),
     website: text('website'),
     cvFileName: text('cvFileName'),
+    lanyardPhoto: typeof input.lanyardPhoto === 'string' && LANYARD_PHOTO_RE.test(input.lanyardPhoto) ? input.lanyardPhoto : '',
     primaryRoleEn: typeof input.primaryRoleEn === 'string' ? fixRole(input.primaryRoleEn) : '',
     rolesEn: Array.isArray(input.rolesEn) ? input.rolesEn.filter((role): role is string => typeof role === 'string') : [],
     focusEn: typeof input.focusEn === 'string' ? input.focusEn : '',
