@@ -1514,6 +1514,383 @@ function GlobeScene({ reduced, location }: { reduced: boolean; location: string 
   );
 }
 
+/* Coloured ASCII portrait, generated in code on a 2D canvas from the
+   admin photo (profile.lanyardPhoto). The photo is sampled into a grid
+   of symbol characters (" .:-=+*#%@") by luminance, each character
+   coloured with its source pixel (saturation lifted), over a faint copy
+   of the real photo so the face stays recognisable. Every character
+   sits on a spring: moving the cursor/touch across the card pushes the
+   nearby characters aside, swells and brightens them, and they swing
+   back when the cursor passes — a wave of ASCII following the pointer,
+   parting to reveal the photo underneath like a lens. Without a photo
+   the same pipeline renders an H. placeholder pattern, still
+   interactive. The render loop only runs while the pointer is active
+   or the springs are settling, pauses offscreen, and reduced-motion
+   gets a still, readable ASCII portrait. */
+const ASCII_RAMP = ' .:-=+*#%@';
+type AsciiCell = {
+  ox: number; oy: number; x: number; y: number; vx: number; vy: number;
+  ch: string; color: string; bright: string; alpha: number;
+};
+function AsciiPortrait({ src, lang, reduced, active }: {
+  src?: string; lang: string; reduced: boolean; active: boolean;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cellsRef = useRef<AsciiCell[]>([]);
+  const geomRef = useRef({ w: 0, h: 0, cellW: 3, cellH: 4.4, font: 4.6 });
+  const pointerRef = useRef({ x: -999, y: -999, vx: 0, vy: 0, active: false, lastAt: 0 });
+  const rafRef = useRef(0);
+  const runningRef = useRef(false);
+  const activeRef = useRef(active);
+  const reducedRef = useRef(reduced);
+  useEffect(() => {
+    activeRef.current = active;
+    reducedRef.current = reduced;
+  });
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const sweptRef = useRef(false);
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    const cells = cellsRef.current;
+    if (!canvas || !cells.length) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { w, h, font } = geomRef.current;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = `700 ${font}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const p = pointerRef.current;
+    const radius = 88;
+    for (const c of cells) {
+      const dx = c.x - p.x;
+      const dy = c.y - p.y;
+      const d2 = dx * dx + dy * dy;
+      const prox = p.active && d2 < radius * radius ? 1 - Math.sqrt(d2) / radius : 0;
+      const disp = Math.hypot(c.x - c.ox, c.y - c.oy);
+      const glow = clamp01(prox * 1.15 + disp / 26);
+      ctx.globalAlpha = clamp01(c.alpha + glow * 0.35);
+      ctx.fillStyle = glow > 0.28 ? c.bright : c.color;
+      if (glow > 0.04) {
+        const scale = 1 + glow * 1.1;
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(scale, scale);
+        ctx.fillText(c.ch, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(c.ch, c.x, c.y);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }, []);
+
+  const build = useCallback(() => {
+    const wrap = wrapRef.current;
+    const canvas = canvasRef.current;
+    if (!wrap || !canvas) return;
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    if (w < 40 || h < 40) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const cols = Math.round(clampTo(w / 3.55, 72, 96));
+    const cellW = w / cols;
+    const cellH = cellW * 1.42;
+    const rows = Math.max(24, Math.floor(h / cellH));
+    geomRef.current = { w, h, cellW, cellH, font: cellW * 1.5 };
+
+    // Source: the admin photo, or a drawn H. placeholder pattern.
+    const sample = document.createElement('canvas');
+    sample.width = cols;
+    sample.height = rows;
+    const sctx = sample.getContext('2d', { willReadFrequently: true });
+    if (!sctx) return;
+    const img = imgRef.current;
+    if (src && img && img.complete && img.naturalWidth > 0) {
+      // Cover-crop biased to the top so head-and-shoulders fills the card.
+      const targetAspect = cols / rows;
+      const srcAspect = img.naturalWidth / img.naturalHeight;
+      let sw = img.naturalWidth;
+      let sh = img.naturalHeight;
+      let sx = 0;
+      let sy = 0;
+      if (srcAspect > targetAspect) {
+        sw = img.naturalHeight * targetAspect;
+        sx = (img.naturalWidth - sw) / 2;
+      } else {
+        // Slight zoom + left-of-centre bias: faces sit large in the card.
+        sw = img.naturalWidth * 0.86;
+        sh = sw / targetAspect;
+        sx = (img.naturalWidth - sw) * 0.32;
+        sy = Math.max(0, (img.naturalHeight - sh) * 0.1);
+      }
+      sctx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
+    } else {
+      const g = sctx.createLinearGradient(0, 0, cols, rows);
+      g.addColorStop(0, '#1b1b26');
+      g.addColorStop(0.55, '#101016');
+      g.addColorStop(1, '#241238');
+      sctx.fillStyle = g;
+      sctx.fillRect(0, 0, cols, rows);
+      const lime = sctx.createRadialGradient(cols * 0.2, rows * 0.16, 2, cols * 0.2, rows * 0.16, cols * 0.75);
+      lime.addColorStop(0, 'rgba(198,255,51,0.5)');
+      lime.addColorStop(1, 'rgba(198,255,51,0)');
+      sctx.fillStyle = lime;
+      sctx.fillRect(0, 0, cols, rows);
+      const violet = sctx.createRadialGradient(cols * 0.88, rows * 0.3, 2, cols * 0.88, rows * 0.3, cols * 0.8);
+      violet.addColorStop(0, 'rgba(125,57,235,0.65)');
+      violet.addColorStop(1, 'rgba(125,57,235,0)');
+      sctx.fillStyle = violet;
+      sctx.fillRect(0, 0, cols, rows);
+      // Head-and-shoulders silhouette + big H. mark, sampled like a photo.
+      sctx.fillStyle = '#e8e4da';
+      sctx.beginPath();
+      sctx.arc(cols / 2, rows * 0.4, cols * 0.21, 0, Math.PI * 2);
+      sctx.fill();
+      sctx.beginPath();
+      sctx.ellipse(cols / 2, rows * 1.02, cols * 0.42, rows * 0.34, 0, Math.PI, Math.PI * 2);
+      sctx.fill();
+      sctx.fillStyle = '#17171c';
+      sctx.font = `900 ${Math.round(cols * 0.3)}px sans-serif`;
+      sctx.textAlign = 'center';
+      sctx.textBaseline = 'middle';
+      sctx.fillText('H.', cols / 2, rows * 0.42);
+    }
+
+    let data: Uint8ClampedArray;
+    try {
+      data = sctx.getImageData(0, 0, cols, rows).data;
+    } catch {
+      return; // tainted canvas (unexpected): leave the faint photo visible
+    }
+    const lumAt = (x: number, y: number) => {
+      const i = (clampTo(y, 0, rows - 1) * cols + clampTo(x, 0, cols - 1)) * 4;
+      return (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    };
+    const cells: AsciiCell[] = [];
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = (y * cols + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const lum = lumAt(x, y);
+        // Contrast stretch + gamma so eyes/hair/tie read against skin/shirt.
+        let t = clamp01((lum - 0.03) / 0.94);
+        t = Math.pow(t, 0.6);
+        // Edge boost: facial features get a denser symbol.
+        const edge = Math.max(
+          Math.abs(lum - lumAt(x + 1, y)),
+          Math.abs(lum - lumAt(x, y + 1)),
+        );
+        if (edge > 0.09) t = clamp01(t + Math.min(0.22, edge * 0.9));
+        const ch = ASCII_RAMP[Math.min(ASCII_RAMP.length - 1, Math.floor(t * ASCII_RAMP.length))];
+        if (ch === ' ') continue;
+        const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const sat = (v: number, f: number, lift: number) =>
+          Math.round(clampTo(gray + (v - gray) * f, 0, 255) * (1 - lift) + 255 * lift * t);
+        const color = `rgb(${sat(r, 1.55, 0.14)},${sat(g, 1.55, 0.14)},${sat(b, 1.55, 0.14)})`;
+        const bright = `rgb(${sat(r, 1.9, 0.34)},${sat(g, 1.9, 0.34)},${sat(b, 1.9, 0.34)})`;
+        const ox = (x + 0.5) * cellW;
+        const oy = (y + 0.5) * cellH;
+        cells.push({
+          ox, oy, x: ox, y: oy, vx: 0, vy: 0, ch, color, bright,
+          alpha: 0.48 + 0.52 * t,
+        });
+      }
+    }
+    cellsRef.current = cells;
+    draw();
+  }, [src, draw]);
+
+  const stopLoop = useCallback(() => {
+    runningRef.current = false;
+    cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  const resetCells = useCallback(() => {
+    for (const c of cellsRef.current) Object.assign(c, { x: c.ox, y: c.oy, vx: 0, vy: 0 });
+  }, []);
+
+  const startLoop = useCallback(() => {
+    if (runningRef.current || reducedRef.current || !activeRef.current) return;
+    runningRef.current = true;
+    let last = performance.now();
+    const tick = (now: number) => {
+      if (!runningRef.current) return;
+      if (!activeRef.current || document.hidden) {
+        stopLoop();
+        draw();
+        return;
+      }
+      const dt = Math.min(0.033, (now - last) / 1000 || 1 / 60);
+      last = now;
+      const p = pointerRef.current;
+      const radius = 88;
+      const speed = Math.hypot(p.vx, p.vy);
+      const strength = 3300 * (0.55 + Math.min(1.6, speed / 900));
+      let energy = 0;
+      const steps = 2;
+      const h = dt / steps;
+      for (let s = 0; s < steps; s++) {
+        for (const c of cellsRef.current) {
+          let ax = (c.ox - c.x) * 95 - c.vx * 7.5;
+          let ay = (c.oy - c.y) * 95 - c.vy * 7.5;
+          if (p.active) {
+            const dx = c.x - p.x;
+            const dy = c.y - p.y;
+            const d = Math.hypot(dx, dy);
+            if (d < radius && d > 0.01) {
+              const fall = 1 - d / radius;
+              const push = strength * fall * fall;
+              ax += (dx / d) * push + (-dy / d) * push * 0.22;
+              ay += (dy / d) * push + (dx / d) * push * 0.22;
+            }
+          }
+          c.vx += ax * h;
+          c.vy += ay * h;
+          c.x += c.vx * h;
+          c.y += c.vy * h;
+          if (s === steps - 1) {
+            energy = Math.max(energy, Math.abs(c.x - c.ox), Math.abs(c.y - c.oy), Math.abs(c.vx) / 60, Math.abs(c.vy) / 60);
+          }
+        }
+      }
+      // Pointer velocity decays so a resting cursor holds a gentle parting.
+      p.vx *= Math.pow(0.02, dt);
+      p.vy *= Math.pow(0.02, dt);
+      draw();
+      if (!p.active && energy < 0.35) {
+        for (const c of cellsRef.current) Object.assign(c, { x: c.ox, y: c.oy, vx: 0, vy: 0 });
+        draw();
+        stopLoop();
+        return;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  }, [draw, stopLoop]);
+
+  // Load the photo, (re)build the grid on resize, draw the still portrait.
+  useEffect(() => {
+    let cancelled = false;
+    if (src) {
+      const img = new window.Image();
+      img.onload = () => { if (!cancelled) { imgRef.current = img; build(); } };
+      img.onerror = () => { if (!cancelled) { imgRef.current = null; build(); } };
+      img.src = src;
+    } else {
+      imgRef.current = null;
+      build();
+    }
+    const wrap = wrapRef.current;
+    let ro: ResizeObserver | null = null;
+    if (wrap && typeof ResizeObserver !== 'undefined') {
+      let lastW = wrap.clientWidth;
+      ro = new ResizeObserver(() => {
+        if (Math.abs(wrap.clientWidth - lastW) > 6) {
+          lastW = wrap.clientWidth;
+          build();
+        }
+      });
+      ro.observe(wrap);
+    }
+    return () => { cancelled = true; ro?.disconnect(); };
+  }, [src, build]);
+
+  // One gentle virtual sweep across the face when the card first appears,
+  // so the ASCII visibly breathes once and invites the cursor.
+  useEffect(() => {
+    if (!active || reduced || sweptRef.current || !cellsRef.current.length) return;
+    sweptRef.current = true;
+    const { w, h } = geomRef.current;
+    const p = pointerRef.current;
+    const t0 = performance.now();
+    p.active = true;
+    p.y = h * 0.38;
+    const sweep = (now: number) => {
+      const t = (now - t0) / 1300;
+      if (t >= 1 || !activeRef.current) {
+        p.active = false;
+        p.x = -999; p.y = -999;
+        return;
+      }
+      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const nx = w * (0.08 + 0.84 * eased);
+      p.vx = (nx - p.x) * 8;
+      p.x = nx;
+      p.y = h * (0.38 + Math.sin(t * Math.PI) * 0.1);
+      startLoop();
+      requestAnimationFrame(sweep);
+    };
+    const id = requestAnimationFrame(sweep);
+    return () => cancelAnimationFrame(id);
+  }, [active, reduced, startLoop]);
+
+  useEffect(() => {
+    if (!active) {
+      pointerRef.current.active = false;
+      stopLoop();
+      resetCells();
+      draw();
+    }
+  }, [active, draw, stopLoop, resetCells]);
+
+  useEffect(() => () => stopLoop(), [stopLoop]);
+
+  const updatePointer = (event: React.PointerEvent, impulseOnly = false) => {
+    const wrap = wrapRef.current;
+    if (!wrap || reducedRef.current) return;
+    const rect = wrap.getBoundingClientRect();
+    const p = pointerRef.current;
+    const nx = event.clientX - rect.left;
+    const ny = event.clientY - rect.top;
+    const now = performance.now();
+    const dt = Math.max(8, now - p.lastAt) / 1000;
+    if (p.active) {
+      p.vx = p.vx * 0.55 + ((nx - p.x) / dt) * 0.45;
+      p.vy = p.vy * 0.55 + ((ny - p.y) / dt) * 0.45;
+    }
+    p.x = nx;
+    p.y = ny;
+    p.lastAt = now;
+    p.active = !impulseOnly;
+    wrap.style.setProperty('--ascii-x', `${(nx / rect.width) * 100}%`);
+    wrap.style.setProperty('--ascii-y', `${(ny / rect.height) * 100}%`);
+    startLoop();
+  };
+
+  return (
+    <div
+      ref={wrapRef}
+      className="lanyard-ascii"
+      data-testid="lanyard-ascii"
+      aria-hidden="true"
+      onPointerMove={(e) => updatePointer(e)}
+      onPointerDown={(e) => updatePointer(e, true)}
+      onPointerLeave={() => { pointerRef.current.active = false; startLoop(); }}
+      onPointerCancel={() => { pointerRef.current.active = false; }}
+    >
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- admin photo under the ASCII lens
+        <img className="lanyard-ascii-photo" src={src} alt="" draggable={false} />
+      ) : null}
+      <canvas ref={canvasRef} className="lanyard-ascii-canvas" />
+      <span className="lanyard-ascii-spot" />
+      <span className="lanyard-ascii-chip">ASCII · {lang === 'id' ? 'GERAKKAN KURSOR' : 'MOVE CURSOR'}</span>
+      {!src ? (
+        <span className="lanyard-ascii-empty">{lang === 'id' ? 'FOTO DARI ADMIN' : 'PHOTO FROM ADMIN'}</span>
+      ) : null}
+    </div>
+  );
+}
+
 /* Lanyard ID card, our own lightweight version: DOM/CSS 3D card + a small
    elastic-strap simulation written straight to node transforms (no WebGL,
    no three.js). There is no box/stage panel: the black strap comes from
@@ -1851,6 +2228,22 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
 .lanyard-back-foot .lanyard-mark{font-size:7cqw}
 .lanyard-back-foot span:last-child{font:600 clamp(10px,3.8cqw,12px) var(--font-manrope),sans-serif;color:rgba(23,23,28,.48)}
 .lanyard-back-watermark{position:absolute;right:-4cqw;bottom:9cqw;font:900 34cqw/1 var(--font-space),sans-serif;letter-spacing:-.06em;color:rgba(23,23,28,.045);pointer-events:none}
+.lanyard-front{background:radial-gradient(120% 90% at 85% -10%,rgba(125,57,235,.26),transparent 55%),radial-gradient(90% 70% at -10% 0%,rgba(198,255,51,.14),transparent 50%),linear-gradient(168deg,#17171f,#0e0e13 58%,#12121a);color:#f5f5f2;border-color:rgba(255,255,255,.14);box-shadow:0 34px 60px rgba(8,6,20,.45),0 10px 20px rgba(8,6,20,.3),0 0 26px rgba(198,255,51,.08),inset 0 1px 0 rgba(255,255,255,.14)}
+.lanyard-front .lanyard-slot{background:linear-gradient(180deg,#050508,#1c1c24);box-shadow:inset 0 2px 3px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.22)}
+.lanyard-front .lanyard-mark{color:rgba(255,255,255,.28)}
+.lanyard-front .lanyard-mark span{color:rgba(198,255,51,.75)}
+.lanyard-front .lanyard-handle{color:rgba(255,255,255,.55)}
+.lanyard-front .lanyard-role{color:rgba(255,255,255,.58)}
+.lanyard-front .lanyard-front-foot{border-top-color:rgba(255,255,255,.1)}
+.lanyard-front .lanyard-status{color:rgba(255,255,255,.78)}
+.lanyard-front .lanyard-status i{background:#c6ff33;box-shadow:0 0 0 1.2cqw rgba(198,255,51,.16)}
+.lanyard-front .lanyard-year{color:rgba(255,255,255,.42)}
+.lanyard-ascii{position:relative;margin-top:3.6cqw;flex:1 1 auto;min-height:36cqw;border-radius:4cqw;overflow:hidden;background:#08080d;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 -34px 44px -18px rgba(8,8,13,.9)}
+.lanyard-ascii-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 16%;display:block;pointer-events:none;opacity:.26;filter:saturate(1.15) contrast(1.05)}
+.lanyard-ascii-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.lanyard-ascii-spot{position:absolute;inset:0;pointer-events:none;background:radial-gradient(150px circle at var(--ascii-x,50%) var(--ascii-y,38%),rgba(198,255,51,.13),rgba(125,57,235,.08) 45%,transparent 70%)}
+.lanyard-ascii-chip{position:absolute;left:3.4cqw;bottom:3.2cqw;font:700 clamp(8px,3cqw,9.5px) var(--font-jet),monospace;letter-spacing:.18em;color:rgba(198,255,51,.85);background:rgba(8,8,13,.55);border:1px solid rgba(198,255,51,.28);border-radius:99px;padding:1.4cqw 2.6cqw;pointer-events:none}
+.lanyard-ascii-empty{position:absolute;left:0;right:0;bottom:11cqw;text-align:center;font:700 2.9cqw var(--font-jet),monospace;letter-spacing:.26em;color:rgba(255,255,255,.55);pointer-events:none}
 .lanyard-hint{position:absolute;bottom:8px;left:0;right:0;text-align:center;font:700 9.5px var(--font-jet),monospace;letter-spacing:.24em;color:var(--color-on-surface-variant);opacity:.5;pointer-events:none}
 `}</style>
       <div ref={shadowRef} className="lanyard-shadow" aria-hidden="true" />
@@ -1906,14 +2299,7 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
               <span className="lanyard-mark" aria-hidden="true">H<span>.</span></span>
               <span className="lanyard-handle">@mieeeg0reng_</span>
             </div>
-            <div className="lanyard-photo">
-              {profile.lanyardPhoto ? (
-                // eslint-disable-next-line @next/next/no-img-element -- admin-uploaded photo served by our image API
-                <img src={profile.lanyardPhoto} alt={profile.name} draggable={false} />
-              ) : (
-                <div className="lanyard-photo-empty" aria-hidden="true"><span>H.</span><small>{i18n.lang === 'id' ? 'FOTO DARI ADMIN' : 'PHOTO FROM ADMIN'}</small></div>
-              )}
-            </div>
+            <AsciiPortrait src={profile.lanyardPhoto} lang={i18n.lang} reduced={reduced} active={near && !flipped} />
             <div className="lanyard-name">{profile.name}</div>
             <div className="lanyard-role">{role}</div>
             <div className="lanyard-front-foot">
