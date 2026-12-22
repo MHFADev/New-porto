@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_PROFILE } from '@/lib/profile';
+import { DEFAULT_PROFILE, LANYARD_IMAGE_PREFIX } from '@/lib/profile';
 import type { Profile } from '@/lib/profile';
 import {
   GITHUB_PROJECTS,
@@ -109,6 +109,7 @@ export default function AdminPage() {
   const [uploading, setUploading] = useState('');
   const [uploadInfo, setUploadInfo] = useState<string[]>([]);
   const [cvUploading, setCvUploading] = useState(false);
+  const [lanyardUploading, setLanyardUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const [iconQuery, setIconQuery] = useState('');
@@ -479,6 +480,45 @@ export default function AdminPage() {
     } finally {
       setCvUploading(false);
     }
+  }
+
+  async function uploadLanyardPhoto(file: File) {
+    if (!IMAGE_TYPES.includes(file.type)) {
+      setError(`${file.name}: format gambar belum didukung. Pakai JPG, PNG, WebP, AVIF, atau GIF.`);
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError(`${file.name}: ukuran maksimal 8 MB.`);
+      return;
+    }
+    setLanyardUploading(true);
+    setError('');
+    setNotice('');
+    setUploadInfo([`${file.name} · ${formatBytes(file.size)}`]);
+    try {
+      // Reserved prefix: shares the photo storage folder but is filtered
+      // out of the photo-project lists (admin + public), like worldscene-.
+      const renamed = new File([file], `${LANYARD_IMAGE_PREFIX}photo-${file.name}`, { type: file.type });
+      const form = new FormData();
+      form.append('file', renamed);
+      const res = await fetch('/api/admin/images', { method: 'POST', body: form });
+      const data = (await res.json().catch(() => ({}))) as { project?: Project; error?: string };
+      if (!res.ok || !data.project) {
+        setError(data.error ?? `Gagal mengunggah ${file.name}.`);
+        return;
+      }
+      updateProfile({ lanyardPhoto: data.project.url });
+      setNotice(`Foto lanyard “${file.name}” (${formatBytes(file.size)}) terunggah. Simpan semua perubahan untuk menampilkannya di kartu ID section Tentang.`);
+    } catch {
+      setError('Koneksi gagal saat mengunggah foto lanyard.');
+    } finally {
+      setLanyardUploading(false);
+    }
+  }
+
+  function removeLanyardPhoto() {
+    updateProfile({ lanyardPhoto: '' });
+    setNotice('Foto lanyard dilepas, kartu ID kembali ke placeholder H. Simpan semua perubahan untuk menerapkannya di website.');
   }
 
   async function uploadCertificateFile(file: File) {
@@ -923,6 +963,31 @@ export default function AdminPage() {
               cvUploading={cvUploading}
               storageConfigured={storageConfigured}
             />
+            <div className="mt-8 rounded-3xl border border-line bg-surface-container/60 p-5 sm:p-6">
+              <h3 className="text-lg font-black text-cotton">Foto kartu ID (Lanyard)</h3>
+              <p className="mt-1 text-sm leading-relaxed text-on-surface-variant">
+                Foto ini tampil di kartu ID interaktif section Tentang yang bisa diseret dan dibalik pengunjung.
+                Potret tegak paling pas. Kosongkan untuk kembali ke placeholder H.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-4">
+                {profile.lanyardPhoto ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- admin preview of uploaded photo
+                  <img src={profile.lanyardPhoto} alt="Pratinjau foto lanyard" className="h-28 w-24 rounded-2xl border-[3px] border-ink object-cover" />
+                ) : (
+                  <div aria-hidden="true" className="grid h-28 w-24 place-items-center rounded-2xl border-[3px] border-dashed border-line-strong text-3xl font-black text-on-surface-variant">H.</div>
+                )}
+                <div className="flex flex-wrap gap-3">
+                  <label className={`inline-flex min-h-11 cursor-pointer items-center rounded-full bg-cyan px-5 py-2.5 text-sm font-black text-ink shadow-[4px_5px_0_var(--color-ink)] transition-transform hover:-translate-y-0.5 ${focusRing} ${!storageConfigured || lanyardUploading ? 'pointer-events-none opacity-50' : ''}`}>
+                    {lanyardUploading ? 'Mengunggah…' : profile.lanyardPhoto ? 'Ganti foto lanyard' : 'Upload foto lanyard'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" disabled={!storageConfigured || lanyardUploading} onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void uploadLanyardPhoto(file); event.currentTarget.value = ''; }} className="sr-only" />
+                  </label>
+                  {profile.lanyardPhoto ? (
+                    <button type="button" onClick={removeLanyardPhoto} disabled={lanyardUploading} className={`${dangerBtnCls} min-h-11`}>Hapus foto</button>
+                  ) : null}
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-on-surface-variant/80">JPG, PNG, WebP, AVIF, atau GIF, maksimal 8 MB. Jangan lupa Simpan sesudah upload/ganti/hapus.</p>
+            </div>
           </section>
         ) : null}
 
