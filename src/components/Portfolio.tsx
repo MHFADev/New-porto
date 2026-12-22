@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import type { RefObject } from 'react';
 import type { CSSProperties, ReactNode, SVGProps } from 'react';
@@ -1900,6 +1900,197 @@ function Certificates({ i18n }: { i18n: I18n }) {
 /* GitHub-project catalogue lives in @/lib/github-projects (shared with
    the admin panel); admin overrides arrive via /api/github-projects. */
 
+
+/* Project-distribution meter, inspired by React Bits' ContextMeter but
+   rebuilt for this site (no extra dependency): a segmented dial of the
+   visible GitHub projects grouped by kind, expanding to a per-group
+   breakdown. Counts come from the live catalogue/admin overrides, so
+   hiding a project in admin moves its slice to "not shown". */
+const PROJECT_GROUPS: { id: string; en: string; color: string; slugs: string[] }[] = [
+  { id: 'Android & Termux', en: 'Android & Termux', color: '#c6ff33', slugs: ['ramzy', 'netly', 'opencode-termux'] },
+  { id: 'Web & sistem', en: 'Web & systems', color: '#ff5cbb', slugs: ['politeknik-ssr', 'umkm-kemayoran', 'new-porto', 'ramzy-landing'] },
+  { id: 'Alat developer', en: 'Developer tools', color: '#42dcff', slugs: ['lensa-rea', 'smartsort-cli', 'github-profile'] },
+  { id: 'Lab, game & vision', en: 'Lab, game & vision', color: '#ffd23f', slugs: ['vyrja-classroom', 'aetheria-pixels', 'handtracking-ar'] },
+];
+
+function ProjectContextMeter({ i18n, projects }: { i18n: I18n; projects: GithubProject[] }) {
+  const [open, setOpen] = useState(false);
+  const [hover, setHover] = useState(-1);
+  const [focused, setFocused] = useState(-1);
+  const [pinned, setPinned] = useState(-1);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const bodyId = useId();
+  const id = i18n.lang === 'id';
+
+  const limit = Math.max(projects.length, GITHUB_PROJECTS.length);
+  const grouped = new Set(PROJECT_GROUPS.flatMap((g) => g.slugs));
+  const items = [
+    ...PROJECT_GROUPS.map((g) => ({
+      label: id ? g.id : g.en,
+      color: g.color,
+      count: projects.filter((p) => g.slugs.includes(p.slug)).length,
+    })),
+    {
+      label: id ? 'Lainnya' : 'Other',
+      color: '#a678ff',
+      count: projects.filter((p) => !grouped.has(p.slug)).length,
+    },
+  ].filter((item) => item.count > 0);
+
+  const total = projects.length;
+  const segments = 48;
+  const ends: number[] = [];
+  items.reduce((sum, item) => {
+    const next = sum + item.count;
+    ends.push(next / limit);
+    return next;
+  }, 0);
+  const current = hover >= 0 ? hover : focused >= 0 ? focused : pinned;
+  const chosen = items[current];
+  const pct = (n: number) => `${Math.round((n / limit) * 100)}%`;
+  const title = id ? 'Distribusi proyek' : 'Project mix';
+  const unit = id ? 'proyek' : total === 1 ? 'project' : 'projects';
+
+  const close = () => {
+    setOpen(false);
+    setHover(-1);
+    setFocused(-1);
+    setPinned(-1);
+  };
+
+  return (
+    <div
+      data-context-meter
+      className="w-full max-w-[340px] tabular-nums"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.preventDefault();
+          close();
+          toggleRef.current?.focus({ preventScroll: true });
+        }
+      }}
+    >
+      <div className="overflow-hidden rounded-[1.4rem] border-[3px] border-ink bg-surface-container text-cotton shadow-[6px_7px_0_var(--color-ink)]">
+        <button
+          ref={toggleRef}
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-label={`${title}: ${total} / ${limit} ${unit} ${id ? 'tampil' : 'shown'}`}
+          onClick={() => (open ? close() : setOpen(true))}
+          className="flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
+        >
+          <span
+            aria-hidden="true"
+            className={`relative grid shrink-0 place-items-center transition-all duration-300 motion-reduce:transition-none ${open ? 'h-[68px] w-[68px]' : 'h-10 w-10'}`}
+          >
+            <svg viewBox="0 0 80 80" className="h-full w-full">
+              {Array.from({ length: segments }, (_, i) => {
+                const owner = ends.findIndex((end) => end > (i + 0.5) / segments);
+                const lit = chosen && owner === current;
+                return (
+                  <g key={i} transform={`rotate(${(360 * i) / segments} 40 40)`}>
+                    <line
+                      x1="40"
+                      y1="3"
+                      x2="40"
+                      y2={lit ? 16 : 12}
+                      stroke={items[owner]?.color ?? 'var(--color-line-strong)'}
+                      strokeWidth="3.4"
+                      strokeLinecap="round"
+                      opacity={chosen && !lit ? 0.22 : 1}
+                      style={{ transition: 'opacity 220ms ease, y2 220ms ease' }}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+            <span
+              className={`absolute text-[13px] font-black tracking-tight transition-all duration-300 motion-reduce:transition-none ${open ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`}
+            >
+              {pct(chosen?.count ?? total)}
+            </span>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-black tracking-tight">{chosen?.label ?? title}</span>
+            <span className="mt-0.5 block truncate text-xs font-semibold text-on-surface-variant">
+              {chosen
+                ? `${chosen.count} ${unit} · ${pct(chosen.count)}`
+                : `${total} / ${limit} ${unit} ${id ? 'tampil' : 'shown'}`}
+            </span>
+          </span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className={`h-5 w-5 shrink-0 text-on-surface-variant transition-transform duration-300 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+
+        <div
+          id={bodyId}
+          aria-hidden={!open}
+          inert={!open}
+          className={`grid transition-all duration-300 ease-out motion-reduce:transition-none ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div
+              className="mx-2 mb-2 grid gap-0.5 rounded-[1rem] border-2 border-ink bg-surface p-1.5"
+              onPointerLeave={() => setHover(-1)}
+            >
+              {items.map((item, i) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  aria-pressed={pinned === i}
+                  onPointerMove={(e) => {
+                    if (e.pointerType === 'mouse') setHover(i);
+                  }}
+                  onFocus={(e) => {
+                    if (e.currentTarget.matches(':focus-visible')) setFocused(i);
+                  }}
+                  onBlur={() => setFocused(-1)}
+                  onClick={() => setPinned(pinned === i ? -1 : i)}
+                  className={`flex min-h-11 items-center gap-2.5 rounded-[0.7rem] px-2.5 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-lime ${current === i ? 'bg-surface-container-high' : ''}`}
+                >
+                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[3px] border border-ink" style={{ background: item.color }} />
+                  <span className="min-w-0 flex-1 truncate font-bold">{item.label}</span>
+                  <span aria-hidden="true" className="flex h-[5px] w-14 shrink-0 overflow-hidden rounded-full bg-line-strong">
+                    <span
+                      className="block h-full rounded-full transition-all duration-300 motion-reduce:transition-none"
+                      style={{
+                        background: item.color,
+                        width: open ? `${(item.count / limit) * 100}%` : '0%',
+                        opacity: chosen && current !== i ? 0.45 : 1,
+                        transitionDelay: open ? `${i * 45}ms` : '0ms',
+                      }}
+                    />
+                  </span>
+                  <span className="w-14 shrink-0 text-right text-xs font-black">
+                    {item.count} · {pct(item.count)}
+                  </span>
+                </button>
+              ))}
+              <div className="flex items-center justify-between gap-3 px-2.5 pb-1.5 pt-2 text-xs font-semibold text-on-surface-variant">
+                <span>{id ? 'Tidak tampil' : 'Not shown'}</span>
+                <span>
+                  {limit - total} {unit}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* Curved project reel, scroll-driven: the section is tall and the panel
    sticks while page scroll scrubs through the projects (delta-based, so
    auto-slide / buttons / drag share one position and never fight scroll).
@@ -2515,7 +2706,7 @@ function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: Github
 
       {githubProjects.length > 0 ? (
       <div className="mt-28 sm:mt-36">
-        <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-10 grid items-start gap-6 lg:grid-cols-[1fr_auto] lg:gap-10">
           <div>
             <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-on-surface-variant/70 uppercase">
               <LocText idText="Semua proyek GitHub" enText="All GitHub projects" lang={i18n.lang} />
@@ -2524,13 +2715,16 @@ function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: Github
               <LocText idText="Proyek GitHub" enText="GitHub projects" lang={i18n.lang} />
             </h3>
           </div>
-          <p className="max-w-md text-base leading-relaxed text-on-surface-variant/90">
-            <LocText
-              idText="Semua proyek yang pernah saya bangun bareng Muse AI dan punya repo GitHub publik — aplikasi, web, game, sampai alat CLI. Geser galerinya; detail proyek yang di tengah tampil di bawahnya."
-              enText="Every project I have built with Muse AI that has a public GitHub repo — apps, websites, a game, and CLI tools. Drag the gallery; the centred project’s details show below it."
-              lang={i18n.lang}
-            />
-          </p>
+          <div className="flex w-full max-w-md flex-col gap-5 lg:justify-self-end">
+            <p className="text-base leading-relaxed text-on-surface-variant/90">
+              <LocText
+                idText="Semua proyek yang pernah saya bangun bareng Muse AI dan punya repo GitHub publik — aplikasi, web, game, sampai alat CLI. Geser galerinya; detail proyek yang di tengah tampil di bawahnya."
+                enText="Every project I have built with Muse AI that has a public GitHub repo — apps, websites, a game, and CLI tools. Drag the gallery; the centred project’s details show below it."
+                lang={i18n.lang}
+              />
+            </p>
+            <ProjectContextMeter i18n={i18n} projects={githubProjects} />
+          </div>
         </div>
 
         <GithubProjectGallery i18n={i18n} projects={githubProjects} />
