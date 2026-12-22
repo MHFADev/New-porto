@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { githubFetch, imageRepoConfig, projectPath, imageUrl, readMeta, sortBySavedOrder, writeMeta } from '@/lib/images';
-import { normalizeGithubProjectsMeta } from '@/lib/github-projects';
-import type { GithubProjectsMeta } from '@/lib/github-projects';
+import { WORLD_IMAGE_PREFIX, normalizeGithubProjectsMeta } from '@/lib/github-projects';
+import type { GithubProjectsMeta, WorldMeta } from '@/lib/github-projects';
 import type { Meta } from '@/lib/images';
 import { TECH_ICONS, hasTechIcon, publicTechIcon, techIcon } from '@/lib/tech';
 import { normalizeProfile } from '@/lib/profile';
@@ -25,7 +25,9 @@ async function projectsWithMeta(meta: Meta) {
   }
   const items = (await res.json()) as { name: string; type: string }[];
   return sortBySavedOrder(items, meta.projectOrder)
-    .filter((f) => f.type === 'file' && IMAGE_EXT.test(f.name))
+    // Section 06 scene images share this storage folder (prefixed names);
+    // they are managed in the Jelajahi Dunia tab, not as photo projects.
+    .filter((f) => f.type === 'file' && IMAGE_EXT.test(f.name) && !f.name.startsWith(WORLD_IMAGE_PREFIX))
     .map((f) => ({
       name: f.name,
       url: imageUrl(projectPath(), f.name),
@@ -69,6 +71,7 @@ export async function GET(req: NextRequest) {
       techStack: meta.techStack,
       profile: meta.profile,
       githubProjects: meta.githubProjects,
+      world: meta.githubProjects.world ?? {},
       projectOrder: meta.projectOrder,
       storageConfigured: Boolean(imageRepoConfig()),
     });
@@ -82,27 +85,35 @@ export async function POST(req: NextRequest) {
   if (!isAuthed(readCookie(req))) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
-  const { projects, certificates, techStack, profile, githubProjects, projectOrder } = (await req.json().catch(() => ({}))) as {
+  const { projects, certificates, techStack, profile, githubProjects, world, projectOrder } = (await req.json().catch(() => ({}))) as {
     projects?: { name: string; title?: string; desc?: string; techStack?: string[] }[];
     certificates?: { name: string; title?: string; issuer?: string; year?: string; desc?: string; verifyUrl?: string }[];
     techStack?: string[];
     profile?: Partial<Profile>;
     githubProjects?: GithubProjectsMeta;
+    world?: WorldMeta;
     projectOrder?: string[];
   };
   if (!Array.isArray(projects)) {
     return Response.json({ error: 'invalid body' }, { status: 400 });
   }
-  // Older admin clients do not send the GitHub-project overrides or the
-  // photo order; preserve whatever is already stored instead of wiping it.
-  const existing = githubProjects === undefined || projectOrder === undefined ? await readMeta() : null;
+  // Older admin clients do not send the GitHub-project overrides, the
+  // section 06 overrides, or the photo order; preserve whatever is already
+  // stored instead of wiping it. A client that sends githubProjects
+  // without its `world` key also preserves the stored world overrides.
+  const existing = githubProjects === undefined || projectOrder === undefined || world === undefined || !('world' in (githubProjects ?? {}))
+    ? await readMeta()
+    : null;
   const projectNames = projects.map((p) => p.name).filter(Boolean);
   const meta: Meta = {
     projects: {},
     certificates: {},
     techStack: (Array.isArray(techStack) ? techStack : []).filter(hasTechIcon),
     profile: normalizeProfile(profile),
-    githubProjects: normalizeGithubProjectsMeta(githubProjects ?? existing?.githubProjects),
+    githubProjects: normalizeGithubProjectsMeta({
+      ...(githubProjects ?? existing?.githubProjects ?? {}),
+      world: world ?? githubProjects?.world ?? existing?.githubProjects.world,
+    }),
     projectOrder: Array.isArray(projectOrder)
       ? [...new Set(projectOrder.filter((name) => projectNames.includes(name)))]
       : (existing?.projectOrder ?? []).filter((name) => projectNames.includes(name)),
