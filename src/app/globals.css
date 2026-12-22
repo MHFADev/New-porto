@@ -556,25 +556,12 @@ body {
 .wheel-link:hover, .wheel-link:focus-visible { border-color: var(--color-active); opacity: 1 !important; filter: none !important; }
 .wheel-link:focus-visible { outline: 3px solid var(--color-active); outline-offset: 2px; }
 .wheel-link[data-active="true"] { background: var(--color-active); border-color: var(--color-ink); color: #000; box-shadow: 3px 4px 0 color-mix(in srgb, var(--color-ink) 85%, transparent); }
-.wheel-mini-lanyard { position: absolute; right: 2.1rem; bottom: calc(100% + .4rem); display: flex; flex-direction: column; align-items: center; pointer-events: auto; transform-origin: 50% -4.5rem; will-change: transform; }
-.wheel-mini-lanyard:focus-visible { outline: 3px solid var(--color-active); outline-offset: 3px; border-radius: .6rem; }
-.wheel-mini-strap { display: flex; align-items: flex-end; justify-content: center; width: .85rem; height: 4.5rem; padding-bottom: .35rem; background: linear-gradient(90deg, #050505, #262626 45%, #0a0a0a); color: #fff; font: 900 .5rem/1 var(--font-space); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
-.wheel-mini-clip { width: 1.05rem; height: .55rem; margin-top: -.1rem; border-radius: .18rem; background: linear-gradient(180deg, #e8e8e8, #8f8f8f 55%, #cfcfcf); box-shadow: 0 1px 3px rgb(0 0 0 / .45); }
-.wheel-mini-card { display: flex; flex-direction: column; align-items: center; width: 2.6rem; padding: .32rem .25rem .3rem; border-radius: .5rem; background: #fff; color: #111; box-shadow: 0 10px 24px rgb(0 0 0 / .35), inset 0 0 0 1px rgb(0 0 0 / .08); overflow: hidden; }
-.wheel-mini-card img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: .32rem; filter: grayscale(1) contrast(1.05); }
-.wheel-mini-placeholder { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 5; border-radius: .32rem; background: #f1f1ee; color: rgb(0 0 0 / .28); font: 900 1.05rem/1 var(--font-space); }
-.wheel-mini-name { margin-top: .28rem; font: 800 .52rem/1 var(--font-space); letter-spacing: .04em; }
 @media (max-width: 767px) {
   .section-wheel { right: .3rem; width: 7.6rem; height: 19rem; }
   .wheel-link { min-height: 2.5rem; padding: .35rem .55rem; font-size: .66rem; border-width: 1.5px; }
-  .wheel-mini-lanyard { right: 1.15rem; }
-  .wheel-mini-strap { height: 3.4rem; width: .7rem; }
-  .wheel-mini-card { width: 2.05rem; }
-  .wheel-mini-name { font-size: .45rem; }
-}
+        }
 @media (prefers-reduced-motion: reduce) {
-  .wheel-mini-lanyard { transform: none !important; }
-}
+  }
 
 .certificate-card { box-shadow: 8px 10px 0 var(--color-ink); transition: translate .28s ease, rotate .28s ease, box-shadow .28s ease; }
 .certificate-card:nth-child(2n) { rotate: .7deg; }
@@ -848,3 +835,8 @@ h1, h2, h3 { text-wrap: balance; }
   .folder-popup-backdrop, .folder-popup, .folder-paper, .folder-front, .folder-popup-close { transition: none !important; }
   .folder-paper { transition-delay: 0s !important; }
 }
+
+/* Skill cable: a bright pulse packet travelling the wire. */
+.skill-cable-pulse { animation: skill-cable-pulse 3.2s linear infinite; }
+@keyframes skill-cable-pulse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+@media (prefers-reduced-motion: reduce) { .skill-cable-pulse { animation: none; } }
