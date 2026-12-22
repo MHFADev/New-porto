@@ -2201,27 +2201,24 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
   const current = projects[Math.min(center, total - 1)];
 
   return (
-    <div ref={sectionRef} className="relative h-[215svh] motion-reduce:h-auto sm:h-[245svh] lg:h-[265svh]">
-    <div ref={stickyRef} className="sticky top-16 motion-reduce:static sm:top-20 lg:top-24">
-    <div className="overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-[#0b0b10] shadow-[10px_12px_0_var(--color-ink)]">
+    <div ref={sectionRef} className="relative h-[230svh] motion-reduce:h-auto sm:h-[260svh] lg:h-[300svh]">
+    {/* No card wrapper: the reel breaks out to the full viewport width and
+        floats directly on the section background while this block sticks;
+        page scroll scrubs 01 → last, then the section releases. */}
+    <div ref={stickyRef} className="sticky top-14 ml-[calc(50%-50vw)] w-screen max-w-none motion-reduce:static motion-reduce:ml-0 motion-reduce:w-auto sm:top-20 lg:top-24">
     <div
       ref={panelRef}
       role="region"
       aria-roledescription="carousel"
       aria-label={i18n.lang === 'id' ? 'Galeri proyek GitHub, geser untuk menjelajah' : 'GitHub project gallery, drag to explore'}
-      className="relative h-[430px] select-none overflow-hidden [--gs:228px] sm:h-[500px] sm:[--gs:300px] lg:h-[560px] lg:[--gs:352px]"
-      style={{
-        backgroundImage:
-          'linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px)',
-        backgroundSize: '44px 44px',
-      }}
+      className="relative h-[400px] select-none overflow-hidden [--gs:228px] sm:h-[500px] sm:[--gs:300px] lg:h-[560px] lg:[--gs:352px]"
       onMouseEnter={() => { hoverRef.current = true; }}
       onMouseLeave={() => { hoverRef.current = false; lastInteractRef.current = performance.now(); }}
       onFocus={() => { focusRef.current = true; }}
       onBlur={() => { focusRef.current = false; lastInteractRef.current = performance.now(); }}
     >
-      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[16%] aspect-square w-[min(125%,980px)] -translate-x-1/2 rounded-full border border-dashed border-white/15" />
-      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[30%] aspect-square w-[min(92%,720px)] -translate-x-1/2 rounded-full border border-white/10" />
+      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[16%] aspect-square w-[min(125%,980px)] -translate-x-1/2 rounded-full border border-dashed border-line-strong" />
+      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[30%] aspect-square w-[min(92%,720px)] -translate-x-1/2 rounded-full border border-line-strong opacity-60" />
       <svg aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[58%] h-40 w-full" viewBox="0 0 1000 160" preserveAspectRatio="none">
         <path d="M -20 30 Q 500 190 1020 30" fill="none" stroke="#c6ff33" strokeOpacity="0.35" strokeWidth="2.5" strokeDasharray="7 9" />
         <path d="M -20 62 Q 500 222 1020 62" fill="none" stroke="#ff5cbb" strokeOpacity="0.22" strokeWidth="2" strokeDasharray="3 10" />
@@ -2280,17 +2277,17 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
         })}
       </div>
 
-      <p aria-hidden="true" className="pointer-events-none absolute left-4 top-4 z-[120] font-mono text-[11px] font-bold tracking-[.2em] text-white/70 sm:left-6 sm:top-5">
+      <p aria-hidden="true" className="pointer-events-none absolute left-5 top-4 z-[120] font-mono text-[11px] font-bold tracking-[.2em] text-on-surface-variant sm:left-8 sm:top-5">
         {String(center + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
       </p>
-      <p className="pointer-events-none absolute bottom-4 left-4 z-[120] max-w-[calc(100%-8.75rem)] text-left font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[.14em] text-white/65 sm:bottom-5 sm:left-1/2 sm:w-max sm:max-w-[62%] sm:-translate-x-1/2 sm:text-center sm:text-[11px]">
+      <p className="pointer-events-none absolute bottom-4 left-5 z-[120] max-w-[calc(100%-9.5rem)] text-left font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[.14em] text-on-surface-variant sm:bottom-5 sm:left-1/2 sm:w-max sm:max-w-[62%] sm:-translate-x-1/2 sm:text-center sm:text-[11px]">
         <LocText
           idText="Scroll untuk menjelajah · klik kartu tengah untuk membuka GitHub"
           enText="Scroll to explore · click the centre card to open GitHub"
           lang={i18n.lang}
         />
       </p>
-      <div className="absolute bottom-4 right-4 z-[130] flex gap-2 sm:bottom-5 sm:right-6">
+      <div className="absolute bottom-4 right-5 z-[130] flex gap-2 sm:bottom-5 sm:right-8">
         <button
           type="button"
           aria-label={i18n.lang === 'id' ? 'Proyek sebelumnya' : 'Previous project'}
@@ -2314,21 +2311,22 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
       </div>
     </div>
 
-    {/* Detail panel for the centred project (replaces the old card grid):
-        fixed minimum height so swapping projects never shifts layout. */}
-    <div className="border-t border-white/10 bg-[#101018] px-5 py-6 text-white sm:px-8" aria-live="polite">
-      <div key={current.slug} className="flex min-h-[252px] flex-col justify-center [animation:image-arrive_.45s_ease_both] motion-reduce:[animation:none] sm:min-h-[214px] md:min-h-[196px]">
+    {/* Detail for the centred project, merged into the section (no card):
+        a hairline, type, chips and buttons on the section background.
+        Fixed minimum height so swapping projects never shifts layout. */}
+    <div className="mx-auto w-full max-w-6xl px-5 pb-2 pt-5 text-on-surface sm:px-8 sm:pt-6" aria-live="polite">
+      <div key={current.slug} className="flex min-h-[252px] flex-col justify-center border-t border-line-strong pt-6 [animation:image-arrive_.45s_ease_both] motion-reduce:[animation:none] sm:min-h-[214px] md:min-h-[196px]">
         <div className="grid items-end gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <p className="font-mono text-[11px] font-bold uppercase tracking-[.2em] text-cyan">
               {String(Math.min(center, total - 1) + 1).padStart(2, '0')} · <LocText idText={current.category.id} enText={current.category.en} lang={i18n.lang} />
             </p>
             <h4 className="mt-2 font-display text-3xl font-black tracking-tight sm:text-4xl">{current.title}</h4>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/75 sm:text-base">
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-on-surface-variant sm:text-base">
               <LocText idText={current.desc.id} enText={current.desc.en} lang={i18n.lang} />
             </p>
             {current.note ? (
-              <p className="mt-2 font-mono text-[11px] leading-relaxed text-white/50">
+              <p className="mt-2 font-mono text-[11px] leading-relaxed text-on-surface-variant/70">
                 <LocText idText={current.note.id} enText={current.note.en} lang={i18n.lang} />
               </p>
             ) : null}
@@ -2355,7 +2353,7 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
                   href={current.live}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex min-h-11 items-center rounded-full border-2 border-white/35 px-5 py-2.5 text-xs font-black text-white outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+                  className="inline-flex min-h-11 items-center rounded-full border-2 border-line-strong px-5 py-2.5 text-xs font-black text-on-surface outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
                 >
                   Live ↗
                 </a>
@@ -2379,14 +2377,15 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
                   height: i === center ? 8 : 5,
                   background: i === center
                     ? GALLERY_ACCENTS[i % GALLERY_ACCENTS.length]
-                    : i < center ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.18)',
+                    : i < center
+                      ? 'color-mix(in srgb, var(--color-on-surface) 55%, transparent)'
+                      : 'color-mix(in srgb, var(--color-on-surface) 18%, transparent)',
                 }}
               />
             </button>
           ))}
         </div>
       </div>
-    </div>
     </div>
     </div>
     </div>
