@@ -56,7 +56,7 @@ const SKILLS = [
 
 const STATS = [
   { to: 6, suffix: '+', label: 'Years in IT' },
-  { to: 15, suffix: '+', label: 'Projects shipped' },
+  { to: 13, suffix: '+', label: 'Projects shipped' },
   { to: 14, suffix: '+', label: 'Technologies' },
   { to: 24, suffix: '/7', label: 'Support uptime' },
 ];
@@ -1746,20 +1746,6 @@ const GITHUB_PROJECTS: GithubProject[] = [
     desc: { id: 'CLI offline untuk organize, analyze, dan clean file: smart sorting + deteksi duplikat SHA256.', en: 'Offline CLI to organize, analyze, and clean files: smart sorting + SHA256 duplicate detection.' },
     tech: ['TypeScript', 'Node.js', 'CLI'],
     github: 'https://github.com/MHFADev/smartsort-cli',
-  },
-  {
-    slug: 'labstock', title: 'LabStock',
-    category: { id: 'Aplikasi Web', en: 'Web App' },
-    desc: { id: 'Inventory sekolah & perusahaan dengan data multi-organisasi.', en: 'Inventory management for schools and companies with multi-organization data.' },
-    tech: ['Next.js', 'TypeScript'],
-    github: 'https://github.com/MHFADev/LabStock',
-  },
-  {
-    slug: 'lingkoraq', title: 'Lingkoraq',
-    category: { id: 'Platform Web', en: 'Web Platform' },
-    desc: { id: 'Platform bio-link dengan editor hybrid visual/code (Monaco), GitHub CDN, dan Supabase.', en: 'Bio-link platform with a hybrid visual/code editor (Monaco), GitHub CDN, and Supabase.' },
-    tech: ['Next.js', 'TypeScript', 'Supabase', 'Monaco'],
-    github: 'https://github.com/MHFADev/Lingkoraq', live: 'https://lingkoraq.vercel.app',
   },
   {
     slug: 'github-profile', title: 'GitHub Profile README',
