@@ -2499,54 +2499,104 @@ const GALLERY_ACCENTS = ['#c6ff33', '#ff5cbb', '#42dcff', '#ffd23f'];
    into fogged depth layers (passage gallery). Pure decoration: blurred,
    dimmed, pointer-events-none, aria-hidden, behind all section content.
    The accent glow follows the gallery's centred project. */
+/* One tidy system: every row shares the plane's single -4deg tilt and a
+   uniform plate size/gap, so the wall reads as aligned gallery rows.
+   Depth comes from symmetric scale/opacity (centre rows largest and
+   brightest, outer rows receding into fog). Drift is per-row px/sec. */
 const BACKDROP_ROWS = [
-  { top: '4%', tilt: -6, dir: 1, speed: 0.55, scale: 0.72, opacity: 0.55, offset: 0 },
-  { top: '25%', tilt: 5, dir: -1, speed: 0.85, scale: 0.92, opacity: 0.78, offset: 4 },
-  { top: '46%', tilt: -5, dir: 1, speed: 1.15, scale: 1.08, opacity: 0.95, offset: 8 },
-  { top: '67%', tilt: 6, dir: -1, speed: 0.8, scale: 0.88, opacity: 0.72, offset: 2 },
-  { top: '87%', tilt: -6, dir: 1, speed: 0.5, scale: 0.68, opacity: 0.5, offset: 6 },
+  { top: '1%', dir: 1, drift: 41, scale: 0.78, opacity: 0.52 },
+  { top: '18%', dir: -1, drift: 47, scale: 0.9, opacity: 0.72 },
+  { top: '35%', dir: 1, drift: 54, scale: 1.04, opacity: 0.96 },
+  { top: '52%', dir: -1, drift: 54, scale: 1.04, opacity: 0.96 },
+  { top: '69%', dir: 1, drift: 47, scale: 0.9, opacity: 0.72 },
+  { top: '86%', dir: -1, drift: 41, scale: 0.78, opacity: 0.52 },
 ] as const;
 
-function ProjectsBackdrop({ projects, accent }: { projects: GithubProject[]; accent: string }) {
+type BackdropImage = { src: string; source: 'admin' | 'github' | 'world' };
+
+/* Mixed pool so the wall feels crowded with real work: admin-saved photo
+   projects first-class, GitHub previews, and Jelajahi Dunia scenes,
+   round-robin interleaved so neighbours never share a source run. */
+function buildBackdropPool(admin: Project[] | null, github: GithubProject[], world: VisibleWorldScene[]): BackdropImage[] {
+  const groups: BackdropImage[][] = [
+    (admin ?? []).map((p) => ({ src: p.url, source: 'admin' as const })),
+    github.map((p) => ({ src: `/projects/${p.slug}.webp`, source: 'github' as const })),
+    world.map((scene) => ({ src: scene.img, source: 'world' as const })),
+  ];
+  const seen = new Set<string>();
+  const pool: BackdropImage[] = [];
+  const longest = Math.max(0, ...groups.map((g) => g.length));
+  for (let i = 0; i < longest; i += 1) {
+    for (const group of groups) {
+      const item = group[i];
+      if (item && item.src && !seen.has(item.src)) {
+        seen.add(item.src);
+        pool.push(item);
+      }
+    }
+  }
+  return pool;
+}
+
+/* Per-row sequence: a coprime stride walks the whole pool so adjacent
+   plates (and the plate above/below) are never the same image. */
+function backdropSequence(pool: BackdropImage[], rowIndex: number): BackdropImage[] {
+  const count = Math.min(10, pool.length);
+  let stride = 7;
+  while (stride > 1 && pool.length % stride === 0) stride -= 1;
+  return Array.from({ length: count }, (_, k) => pool[(rowIndex * 3 + k * stride) % pool.length]);
+}
+
+function ProjectsBackdrop({ images, accent }: { images: BackdropImage[]; accent: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const driftRef = useRef(0);
+  const scrollRef = useRef(0);
   const reduced = useReducedMotion();
   const near = useNearViewport(rootRef, '15% 0px');
+  const poolKey = images.map((image) => image.src).join('|');
 
   useEffect(() => {
     const rows = rowRefs.current;
-    const place = (scrollPx: number, driftPx: number) => {
+    const place = () => {
       rows.forEach((row, i) => {
         if (!row) return;
         const cfg = BACKDROP_ROWS[i];
-        const half = row.scrollWidth / 2;
-        if (!half) return;
-        const travel = (scrollPx * cfg.speed + driftPx * cfg.speed) % half;
-        const x = cfg.dir === 1 ? -travel : travel - half;
-        row.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0) rotate(${cfg.tilt}deg) scale(${cfg.scale})`;
+        const period = (row.scrollWidth / 2) * cfg.scale;
+        if (!period) return;
+        const travel = ((driftRef.current * (cfg.drift / 50) + scrollRef.current * (cfg.drift / 50)) % period + period) % period;
+        const x = cfg.dir === 1 ? -travel : travel - period;
+        row.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0) scale(${cfg.scale})`;
       });
     };
     if (reduced || !near) {
-      place(140, 0);
+      place();
       return;
     }
     let raf = 0;
-    const start = performance.now();
+    let last = performance.now();
     const tick = (now: number) => {
       const root = rootRef.current;
       if (root) {
+        /* Frame-rate independent drift: ~50px/sec base, eased scroll
+           contribution so neither ever steps or jumps. */
+        const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
+        driftRef.current += dt * 50;
         const rect = root.getBoundingClientRect();
         const vh = window.innerHeight;
         const progress = clamp01((vh - rect.top) / Math.max(1, rect.height + vh));
-        place(progress * 1100, ((now - start) / 1000) * 11);
+        const target = progress * 900;
+        scrollRef.current += (target - scrollRef.current) * (1 - Math.exp(-dt / 0.12));
+        place();
       }
+      last = now;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [near, reduced, projects]);
+  }, [near, reduced, poolKey]);
 
-  if (projects.length === 0) return null;
+  if (images.length === 0) return null;
   return (
     <div
       ref={rootRef}
@@ -2563,23 +2613,26 @@ function ProjectsBackdrop({ projects, accent }: { projects: GithubProject[]; acc
         className="absolute inset-0 [animation:image-arrive_.8s_ease_both] motion-reduce:[animation:none]"
         style={{ background: `radial-gradient(52% 30% at 50% 46%, ${accent}2e, transparent 70%)` }}
       />
-      <div className="absolute inset-0 opacity-[0.5] [filter:blur(4px)_grayscale(40%)_saturate(0.8)]">
+      {/* Single tilted plane: all rows parallel, uniform plates and gaps. */}
+      <div className="absolute inset-[-6%_-4%] opacity-75 [filter:blur(3px)_grayscale(18%)_saturate(1.05)] sm:opacity-[0.58]" style={{ transform: 'rotate(-4deg)' }}>
         {BACKDROP_ROWS.map((cfg, rowIndex) => {
-          const seq = Array.from({ length: 8 }, (_, k) => projects[(cfg.offset + k) % projects.length]);
+          const seq = backdropSequence(images, rowIndex);
           return (
             <div
               key={rowIndex}
               ref={(el) => { rowRefs.current[rowIndex] = el; }}
-              className="absolute left-[-12%] flex w-max gap-5 will-change-transform"
-              style={{ top: cfg.top, opacity: cfg.opacity, transform: `rotate(${cfg.tilt}deg) scale(${cfg.scale})` }}
+              data-backdrop-row={rowIndex}
+              className="absolute left-[-10%] flex w-max origin-left gap-4 will-change-transform"
+              style={{ top: cfg.top, opacity: cfg.opacity, transform: `scale(${cfg.scale})` }}
             >
-              {[...seq, ...seq].map((p, i) => (
+              {[...seq, ...seq].map((image, i) => (
                 <span
-                  key={`${p.slug}-${i}`}
-                  className="block aspect-[16/10] w-[148px] shrink-0 overflow-hidden rounded-xl border border-line-strong sm:w-[218px] lg:w-[252px]"
+                  key={`${image.src}-${i}`}
+                  data-backdrop-source={image.source}
+                  className="block aspect-[16/10] w-[132px] shrink-0 overflow-hidden rounded-lg border border-line-strong sm:w-[188px] lg:w-[220px]"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- decorative reuse of catalogue previews */}
-                  <img src={`/projects/${p.slug}.webp`} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
+                  {/* eslint-disable-next-line @next/next/no-img-element -- decorative reuse of site imagery */}
+                  <img src={image.src} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
                 </span>
               ))}
             </div>
@@ -2592,7 +2645,7 @@ function ProjectsBackdrop({ projects, accent }: { projects: GithubProject[]; acc
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(to bottom, var(--color-surface) 0%, transparent 12%, transparent 88%, var(--color-surface) 100%), linear-gradient(to right, var(--color-surface) 0%, transparent 14%, transparent 86%, var(--color-surface) 100%), radial-gradient(72% 52% at 50% 50%, color-mix(in srgb, var(--color-surface) 34%, transparent), transparent 78%)',
+            'linear-gradient(to bottom, var(--color-surface) 0%, transparent 12%, transparent 88%, var(--color-surface) 100%), linear-gradient(to right, var(--color-surface) 0%, transparent 14%, transparent 86%, var(--color-surface) 100%), radial-gradient(72% 52% at 50% 50%, color-mix(in srgb, var(--color-surface) 38%, transparent), transparent 78%)',
         }}
       />
       </div>
@@ -3091,7 +3144,7 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
   );
 }
 
-function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: GithubProject[] }) {
+function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubProjects: GithubProject[]; worldScenes: VisibleWorldScene[] }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [galleryCenter, setGalleryCenter] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -3129,7 +3182,7 @@ function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: Github
   return (
     <section id="projects" className="relative mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-36 scroll-mt-16">
       <ProjectsBackdrop
-        projects={githubProjects}
+        images={buildBackdropPool(projects, githubProjects, worldScenes)}
         accent={GALLERY_ACCENTS[galleryCenter % GALLERY_ACCENTS.length]}
       />
       <div className="relative z-[1]">
@@ -3739,7 +3792,7 @@ export default function Portfolio() {
         <Skills i18n={i18n} />
         <GitHubContributions profile={profile} i18n={i18n} />
         <Certificates i18n={i18n} />
-        <Projects i18n={i18n} githubProjects={githubProjects} />
+        <Projects i18n={i18n} githubProjects={githubProjects} worldScenes={worldScenes} />
         <WorldScroll i18n={i18n} section={worldSection} scenes={worldScenes} />
         <Contact profile={profile} i18n={i18n} />
       </main>
