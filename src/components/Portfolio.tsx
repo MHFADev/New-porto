@@ -2268,7 +2268,7 @@ const FALLBACK_PROJECTS: Project[] = [
 
 type Certificate = { name: string; url: string; title: string; issuer: string; year: string; desc: string; verifyUrl: string; titleEn?: string; descEn?: string };
 
-function Certificates({ i18n }: { i18n: I18n }) {
+function Certificates({ i18n, onOpenDownloads }: { i18n: I18n; onOpenDownloads: (focusKey: string, trigger: HTMLElement) => void }) {
   const [certificates, setCertificates] = useState<Certificate[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -2285,11 +2285,180 @@ function Certificates({ i18n }: { i18n: I18n }) {
           const isPdf = certificate.name.toLowerCase().endsWith('.pdf');
           return <Reveal key={certificate.name} delay={index * 80}><article className="certificate-card group relative overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/80 p-5 sm:p-6">
             <div className="certificate-preview relative mb-6 flex aspect-[16/9] items-center justify-center overflow-hidden rounded-xl border-2 border-ink bg-surface"><span className="certificate-watermark" aria-hidden="true">{isPdf ? 'PDF' : 'CERT'}</span>{isPdf ? <div className="relative z-[1] text-center"><div className="font-display text-5xl font-black text-pink">PDF</div><div className="mt-2 font-mono text-[10px] tracking-[.2em] text-on-surface-variant">CREDENTIAL FILE</div></div> : <img src={certificate.url} alt={`${certificate.title || 'Certificate'} preview`} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />}</div>
-            <div className="flex items-start justify-between gap-4"><div><p className="font-mono text-[10px] font-bold tracking-[.18em] text-cyan">{certificate.issuer || (i18n.lang === 'id' ? 'SERTIFIKASI' : 'CERTIFICATION')} {certificate.year ? `· ${certificate.year}` : ''}</p><h3 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton"><LocText idText={certificate.title || toTitle(certificate.name)} enText={certificate.titleEn} lang={i18n.lang} /></h3></div><span className="certificate-mark" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span></div>{certificate.desc ? <p className="mt-4 text-sm leading-relaxed text-on-surface-variant"><LocText idText={certificate.desc} enText={certificate.descEn} lang={i18n.lang} /></p> : null}<div className="mt-6 flex flex-wrap gap-3"><a href={certificate.url} target="_blank" rel="noreferrer" className="cartoon-button inline-flex min-h-11 items-center rounded-full px-4 py-2 text-xs font-black"><LocText idText="Lihat sertifikat" enText="View certificate" lang={i18n.lang} /></a>{certificate.verifyUrl ? <a href={certificate.verifyUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 py-2 text-xs font-bold text-cyan hover:border-cyan"><LocText idText="Verifikasi kredensial" enText="Verify credential" lang={i18n.lang} /></a> : null}</div>
+            <div className="flex items-start justify-between gap-4"><div><p className="font-mono text-[10px] font-bold tracking-[.18em] text-cyan">{certificate.issuer || (i18n.lang === 'id' ? 'SERTIFIKASI' : 'CERTIFICATION')} {certificate.year ? `· ${certificate.year}` : ''}</p><h3 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton"><LocText idText={certificate.title || toTitle(certificate.name)} enText={certificate.titleEn} lang={i18n.lang} /></h3></div><span className="certificate-mark" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span></div>{certificate.desc ? <p className="mt-4 text-sm leading-relaxed text-on-surface-variant"><LocText idText={certificate.desc} enText={certificate.descEn} lang={i18n.lang} /></p> : null}<div className="mt-6 flex flex-wrap gap-3"><button type="button" onClick={(event) => onOpenDownloads(`cert:${certificate.name}`, event.currentTarget)} className="cartoon-button inline-flex min-h-11 items-center rounded-full px-4 py-2 text-xs font-black"><LocText idText="Unduh sertifikat" enText="Download certificate" lang={i18n.lang} /></button>{certificate.verifyUrl ? <a href={certificate.verifyUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 py-2 text-xs font-bold text-cyan hover:border-cyan"><LocText idText="Verifikasi kredensial" enText="Verify credential" lang={i18n.lang} /></a> : null}</div>
           </article></Reveal>;
         })}</div>}
       </div>
     </section>
+  );
+}
+
+
+/* Download folder popup: CV + certificates from the admin data, presented
+   as papers spreading out of an opening folder over a blurred page.
+   Original implementation; files come from /api/cv and /api/certificates. */
+type DownloadFile = {
+  key: string;
+  title: string;
+  subtitle: string;
+  href: string;
+  downloadName: string;
+  thumb: string | null;
+  badge: string;
+};
+
+function DownloadFolderPopup({ i18n, profile, focusKey, onClose }: { i18n: I18n; profile: Profile; focusKey: string; onClose: () => void }) {
+  const id = i18n.lang === 'id';
+  const [certificates, setCertificates] = useState<Certificate[] | null>(null);
+  const [shown, setShown] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const focusedOnceRef = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    fetch('/api/certificates')
+      .then((response) => (response.ok ? response.json() : []))
+      .then((data) => live && setCertificates(Array.isArray(data) ? data : []))
+      .catch(() => live && setCertificates([]));
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => live && setShown(true)));
+    return () => { live = false; cancelAnimationFrame(raf); };
+  }, []);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusables = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'))
+        .filter((el) => el.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  const files: DownloadFile[] = [
+    ...(profile.cvFileName ? [{
+      key: 'cv',
+      title: `CV — ${profile.shortName}`,
+      subtitle: profile.cvFileName,
+      href: '/api/cv',
+      downloadName: profile.cvFileName.toLowerCase().endsWith('.pdf') ? profile.cvFileName : 'cv.pdf',
+      thumb: null,
+      badge: 'CV',
+    }] : []),
+    ...(certificates ?? []).map((certificate) => {
+      const isPdf = certificate.name.toLowerCase().endsWith('.pdf');
+      return {
+        key: `cert:${certificate.name}`,
+        title: (id ? certificate.title : certificate.titleEn || certificate.title) || toTitle(certificate.name),
+        subtitle: [certificate.issuer, certificate.year].filter(Boolean).join(' · ') || certificate.name,
+        href: certificate.url,
+        downloadName: certificate.name,
+        thumb: isPdf ? null : certificate.url,
+        badge: isPdf ? 'PDF' : 'CERT',
+      };
+    }),
+  ];
+  const loading = certificates === null;
+  const spread = files.slice(0, 6);
+  const extra = files.slice(6);
+  const open = shown && !loading;
+
+  useEffect(() => {
+    if (!open || focusedOnceRef.current) return;
+    focusedOnceRef.current = true;
+    const target = dialogRef.current?.querySelector<HTMLElement>(`[data-download-key="${CSS.escape(focusKey)}"]`)
+      ?? dialogRef.current?.querySelector<HTMLElement>('[data-download-key]')
+      ?? closeRef.current;
+    target?.focus({ preventScroll: true });
+  }, [open, focusKey]);
+
+  const mid = (spread.length - 1) / 2;
+  return (
+    <div className={`folder-popup-backdrop${shown ? ' is-shown' : ''}`} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={id ? 'Unduh CV dan sertifikat' : 'Download CV and certificates'}
+        className="folder-popup"
+      >
+        <button ref={closeRef} type="button" onClick={onClose} aria-label={id ? 'Tutup' : 'Close'} className="folder-popup-close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+        <h2 className="folder-popup-title">{id ? 'Pilih file untuk diunduh' : 'Pick a file to download'}</h2>
+        <div className={`folder-stage${open ? ' is-open' : ''}`} data-count={spread.length}>
+          <div className="folder-back" aria-hidden="true">
+            <span className="folder-tab">{id ? 'CV & Sertifikat' : 'CV & Certificates'}</span>
+          </div>
+          {spread.map((file, index) => {
+            const rel = index - mid;
+            return (
+              <a
+                key={file.key}
+                href={file.href}
+                download={file.downloadName}
+                data-download-key={file.key}
+                aria-label={`${id ? 'Unduh' : 'Download'} ${file.title}`}
+                className={`folder-paper${file.key === focusKey ? ' is-picked' : ''}`}
+                style={{
+                  '--rel': rel,
+                  '--rot': `${rel * 6}deg`,
+                  '--arc': `${Math.max(0, 26 - Math.abs(rel) * 13)}px`,
+                  '--delay': `${120 + index * 80}ms`,
+                  zIndex: 10 + index,
+                } as CSSProperties}
+              >
+                {file.thumb ? (
+                  <span className="folder-paper-thumb">{/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={file.thumb} alt="" loading="lazy" /></span>
+                ) : (
+                  <span className="folder-paper-doc" aria-hidden="true">
+                    <span className="folder-paper-badge">{file.badge}</span>
+                    <span className="folder-paper-line" style={{ width: '88%' }} />
+                    <span className="folder-paper-line" style={{ width: '72%' }} />
+                    <span className="folder-paper-line" style={{ width: '80%' }} />
+                  </span>
+                )}
+                <span className="folder-paper-title">{file.title}</span>
+                <span className="folder-paper-sub">{file.subtitle}</span>
+                <span className="folder-paper-cta" aria-hidden="true">↓ {id ? 'Unduh' : 'Download'}</span>
+              </a>
+            );
+          })}
+          {loading ? <p className="folder-popup-note">{id ? 'Memuat file…' : 'Loading files…'}</p> : null}
+          {!loading && files.length === 0 ? (
+            <p className="folder-popup-note">{id ? 'Belum ada CV atau sertifikat yang diunggah.' : 'No CV or certificates uploaded yet.'}</p>
+          ) : null}
+          <div className="folder-front" aria-hidden="true">
+            <span className="folder-front-label">{id ? 'CV & Sertifikat' : 'CV & Certificates'}</span>
+            {!loading && files.length > 0 ? <span className="folder-front-count">{files.length} {id ? 'file' : files.length === 1 ? 'file' : 'files'}</span> : null}
+          </div>
+        </div>
+        {extra.length > 0 ? (
+          <div className="folder-extra">
+            {extra.map((file) => (
+              <a key={file.key} href={file.href} download={file.downloadName} data-download-key={file.key} className="folder-extra-row">
+                <span className="folder-extra-badge" aria-hidden="true">{file.badge}</span>
+                <span className="folder-extra-text"><strong>{file.title}</strong><small>{file.subtitle}</small></span>
+                <span aria-hidden="true">↓</span>
+              </a>
+            ))}
+          </div>
+        ) : null}
+        <p className="folder-popup-hint">{id ? 'Klik kertasnya untuk mengunduh · Esc untuk menutup' : 'Click a paper to download · Esc to close'}</p>
+      </div>
+    </div>
   );
 }
 
@@ -3546,7 +3715,7 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
   );
 }
 
-function Contact({ profile, i18n }: { profile: Profile; i18n: I18n }) {
+function Contact({ profile, i18n, onOpenDownloads }: { profile: Profile; i18n: I18n; onOpenDownloads: (focusKey: string, trigger: HTMLElement) => void }) {
   const socials = [
     { label: 'GitHub', href: profile.github, icon: <GitHubIcon className="w-4 h-4" /> },
     { label: 'LinkedIn', href: profile.linkedin, icon: <LinkedInIcon className="w-4 h-4" /> },
@@ -3591,9 +3760,9 @@ function Contact({ profile, i18n }: { profile: Profile; i18n: I18n }) {
                   </a>
                 ))}
                 {profile.cvFileName ? (
-                  <a href="/api/cv" download className="inline-flex items-center gap-2.5 rounded-full border-2 border-ink bg-yellow px-5 py-2.5 text-sm font-black text-ink shadow-[3px_4px_0_var(--color-ink)] transition-transform hover:-translate-y-1">
+                  <button type="button" onClick={(event) => onOpenDownloads('cv', event.currentTarget)} className="inline-flex min-h-11 items-center gap-2.5 rounded-full border-2 border-ink bg-yellow px-5 py-2.5 text-sm font-black text-ink shadow-[3px_4px_0_var(--color-ink)] transition-transform hover:-translate-y-1">
                     <LocText idText="Unduh CV" enText="Download CV" lang={i18n.lang} /> <span aria-hidden="true">↓</span>
-                  </a>
+                  </button>
                 ) : null}
               </div>
             </div>
@@ -3721,6 +3890,16 @@ export default function Portfolio() {
   const [githubProjects, setGithubProjects] = useState<GithubProject[]>(GITHUB_PROJECTS);
   const [worldSection, setWorldSection] = useState<ResolvedWorldSection>(() => resolveWorldSection());
   const [worldScenes, setWorldScenes] = useState<VisibleWorldScene[]>(() => visibleWorldScenes());
+  const [downloadFolder, setDownloadFolder] = useState<{ focusKey: string } | null>(null);
+  const downloadTriggerRef = useRef<HTMLElement | null>(null);
+  const openDownloads = useCallback((focusKey: string, trigger: HTMLElement) => {
+    downloadTriggerRef.current = trigger;
+    setDownloadFolder({ focusKey });
+  }, []);
+  const closeDownloads = useCallback(() => {
+    setDownloadFolder(null);
+    requestAnimationFrame(() => downloadTriggerRef.current?.focus());
+  }, []);
   const reduced = useReducedMotion();
   const completeIntro = useCallback(() => setIntroReady(true), []);
 
@@ -3791,10 +3970,10 @@ export default function Portfolio() {
         <About profile={profile} i18n={i18n} projectCount={githubProjects.length} />
         <Skills i18n={i18n} />
         <GitHubContributions profile={profile} i18n={i18n} />
-        <Certificates i18n={i18n} />
+        <Certificates i18n={i18n} onOpenDownloads={openDownloads} />
         <Projects i18n={i18n} githubProjects={githubProjects} worldScenes={worldScenes} />
         <WorldScroll i18n={i18n} section={worldSection} scenes={worldScenes} />
-        <Contact profile={profile} i18n={i18n} />
+        <Contact profile={profile} i18n={i18n} onOpenDownloads={openDownloads} />
       </main>
 
       <footer className="relative z-10 border-t border-line-strong">
@@ -3817,6 +3996,14 @@ export default function Portfolio() {
           </button>
         </div>
       </footer>
+      {downloadFolder ? (
+        <DownloadFolderPopup
+          i18n={i18n}
+          profile={profile}
+          focusKey={downloadFolder.focusKey}
+          onClose={closeDownloads}
+        />
+      ) : null}
     </div>
   );
 }
