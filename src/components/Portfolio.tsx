@@ -1599,11 +1599,11 @@ function AsciiPortrait({ src, lang, reduced, active }: {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    const cols = Math.round(clampTo(w / 3.55, 72, 96));
+    const cols = Math.round(clampTo(w / 2.85, 88, 118));
     const cellW = w / cols;
-    const cellH = cellW * 1.42;
+    const cellH = cellW * 1.34;
     const rows = Math.max(24, Math.floor(h / cellH));
-    geomRef.current = { w, h, cellW, cellH, font: cellW * 1.5 };
+    geomRef.current = { w, h, cellW, cellH, font: cellW * 1.58 };
 
     // Source: the admin photo, or a drawn H. placeholder pattern.
     const sample = document.createElement('canvas');
@@ -1613,8 +1613,10 @@ function AsciiPortrait({ src, lang, reduced, active }: {
     if (!sctx) return;
     const img = imgRef.current;
     if (src && img && img.complete && img.naturalWidth > 0) {
-      // Cover-crop biased to the top so head-and-shoulders fills the card.
-      const targetAspect = cols / rows;
+      // Exactly the same cover-crop as the faint photo underneath
+      // (object-fit: cover, object-position: 50% 16%), so the ASCII
+      // characters sit precisely on the photo's own structure.
+      const targetAspect = w / h;
       const srcAspect = img.naturalWidth / img.naturalHeight;
       let sw = img.naturalWidth;
       let sh = img.naturalHeight;
@@ -1624,11 +1626,8 @@ function AsciiPortrait({ src, lang, reduced, active }: {
         sw = img.naturalHeight * targetAspect;
         sx = (img.naturalWidth - sw) / 2;
       } else {
-        // Slight zoom + left-of-centre bias: faces sit large in the card.
-        sw = img.naturalWidth * 0.86;
-        sh = sw / targetAspect;
-        sx = (img.naturalWidth - sw) * 0.32;
-        sy = Math.max(0, (img.naturalHeight - sh) * 0.1);
+        sh = img.naturalWidth / targetAspect;
+        sy = (img.naturalHeight - sh) * 0.16;
       }
       sctx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
     } else {
@@ -1681,27 +1680,30 @@ function AsciiPortrait({ src, lang, reduced, active }: {
         const g = data[i + 1];
         const b = data[i + 2];
         const lum = lumAt(x, y);
-        // Contrast stretch + gamma so eyes/hair/tie read against skin/shirt.
-        let t = clamp01((lum - 0.03) / 0.94);
-        t = Math.pow(t, 0.6);
+        // Shadow lift (the photo's left side runs dark) + contrast/gamma
+        // so hair, eyes, collar and tie read from the characters alone.
+        const lifted = lum + (1 - lum) * lum * 0.42;
+        let t = clamp01((lifted - 0.02) / 0.96);
+        t = Math.pow(t, 0.52);
         // Edge boost: facial features get a denser symbol.
         const edge = Math.max(
           Math.abs(lum - lumAt(x + 1, y)),
           Math.abs(lum - lumAt(x, y + 1)),
         );
-        if (edge > 0.09) t = clamp01(t + Math.min(0.22, edge * 0.9));
+        if (edge > 0.055) t = clamp01(t + Math.min(0.3, edge * 1.5));
         const ch = ASCII_RAMP[Math.min(ASCII_RAMP.length - 1, Math.floor(t * ASCII_RAMP.length))];
         if (ch === ' ') continue;
         const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         const sat = (v: number, f: number, lift: number) =>
           Math.round(clampTo(gray + (v - gray) * f, 0, 255) * (1 - lift) + 255 * lift * t);
-        const color = `rgb(${sat(r, 1.55, 0.14)},${sat(g, 1.55, 0.14)},${sat(b, 1.55, 0.14)})`;
+        const lift = 0.14 + (1 - t) * 0.16;
+        const color = `rgb(${sat(r, 1.55, lift)},${sat(g, 1.55, lift)},${sat(b, 1.55, lift)})`;
         const bright = `rgb(${sat(r, 1.9, 0.34)},${sat(g, 1.9, 0.34)},${sat(b, 1.9, 0.34)})`;
         const ox = (x + 0.5) * cellW;
         const oy = (y + 0.5) * cellH;
         cells.push({
           ox, oy, x: ox, y: oy, vx: 0, vy: 0, ch, color, bright,
-          alpha: 0.48 + 0.52 * t,
+          alpha: 0.58 + 0.42 * t,
         });
       }
     }
@@ -2239,7 +2241,7 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
 .lanyard-front .lanyard-status i{background:#c6ff33;box-shadow:0 0 0 1.2cqw rgba(198,255,51,.16)}
 .lanyard-front .lanyard-year{color:rgba(255,255,255,.42)}
 .lanyard-ascii{position:relative;margin-top:3.6cqw;flex:1 1 auto;min-height:36cqw;border-radius:4cqw;overflow:hidden;background:#08080d;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 -34px 44px -18px rgba(8,8,13,.9)}
-.lanyard-ascii-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 16%;display:block;pointer-events:none;opacity:.26;filter:saturate(1.15) contrast(1.05)}
+.lanyard-ascii-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 16%;display:block;pointer-events:none;opacity:.34;filter:saturate(1.15) contrast(1.05)}
 .lanyard-ascii-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 .lanyard-ascii-spot{position:absolute;inset:0;pointer-events:none;background:radial-gradient(150px circle at var(--ascii-x,50%) var(--ascii-y,38%),rgba(198,255,51,.13),rgba(125,57,235,.08) 45%,transparent 70%)}
 .lanyard-ascii-chip{position:absolute;left:3.4cqw;bottom:3.2cqw;font:700 clamp(8px,3cqw,9.5px) var(--font-jet),monospace;letter-spacing:.18em;color:rgba(198,255,51,.85);background:rgba(8,8,13,.55);border:1px solid rgba(198,255,51,.28);border-radius:99px;padding:1.4cqw 2.6cqw;pointer-events:none}
@@ -2400,15 +2402,20 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
   );
 }
 
-/* Magic bento, our own version: one shared pointer position drives a soft
-   spotlight + border glow across every card (neighbours light up too),
-   with a click ripple. No particle canvas, no extra dependency. */
+/* Skill cable journey (Hilmi's sketch): one smooth S-curve cable enters
+   the Skills section from above, winds down past six icon nodes, and
+   leaves below. The full cable is always drawn thin and faint; a lime
+   current flows along it with section scroll progress, lighting each
+   node it passes. Clicking a node opens that skill's card (the old
+   Magic Bento content) in a panel beside the cable, over a blurred
+   tech-logo backdrop. */
 type BentoCard = {
   key: string;
   label: { id: string; en: string };
   title: { id: string; en: string };
   desc: { id: string; en: string };
   icon: ReactNode;
+  img: string;
   accent: string;
   span: string;
   items?: (string | { id: string; en: string })[];
@@ -2416,13 +2423,21 @@ type BentoCard = {
   link?: { href: string; label: { id: string; en: string }; external?: boolean };
 };
 
+const CABLE_PATH =
+  'M330 -70 C330 30 258 66 208 118 C150 178 104 214 116 288 C128 362 292 348 402 392 C492 428 512 472 490 542 C466 618 238 612 152 676 C84 726 150 796 254 838 C336 871 332 940 332 1070';
+const CABLE_NODES = [
+  { x: 208, y: 118 }, { x: 116, y: 288 }, { x: 402, y: 392 },
+  { x: 490, y: 542 }, { x: 152, y: 676 }, { x: 254, y: 838 },
+];
+
 function MagicBento({ i18n }: { i18n: I18n }) {
-  const gridRef = useRef<HTMLDivElement>(null);
-  const cardRefs = useRef<(HTMLElement | null)[]>([]);
-  const rippleRefs = useRef<(HTMLSpanElement | null)[]>([]);
-  const rafRef = useRef(0);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const glowPathRef = useRef<SVGPathElement>(null);
+  const tipRef = useRef<SVGCircleElement>(null);
   const reduced = useReducedMotion();
-  const near = useNearViewport(gridRef, '10% 0px');
+  const [active, setActive] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const shownProgress = reduced ? 1 : progress;
 
   const cards: BentoCard[] = [
     {
@@ -2434,6 +2449,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
         en: 'Keeping systems running, diagnosing the tricky ones, and documenting them clearly — from networks to hardware.',
       },
       icon: <LayersIcon className="h-6 w-6" />,
+      img: '/skill-icons/infrastruktur.webp',
       accent: 'bg-pink text-white',
       span: 'sm:col-span-2 lg:col-span-2',
       items: [
@@ -2455,6 +2471,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
         en: 'Web products from interface to database — the MSME catalog, the internship system, and this portfolio itself.',
       },
       icon: <CodeIcon className="h-6 w-6" />,
+      img: '/skill-icons/fullstack.webp',
       accent: 'bg-yellow text-ink',
       span: 'sm:col-span-2 lg:col-span-2',
       items: SKILLS[1].items,
@@ -2470,6 +2487,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
         en: 'Lightweight apps for low-RAM phones: Ramzy for RAM & focus, Netly for learning networks.',
       },
       icon: <WrenchIcon className="h-6 w-6" />,
+      img: '/skill-icons/android.webp',
       accent: 'bg-yellow text-ink',
       span: '',
       chips: ['Ramzy', 'Netly', 'Kotlin', 'Java'],
@@ -2484,6 +2502,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
         en: 'CLI tools for AI workflows: LensaREA guards tokens from poisoned artifacts, OpenCode runs natively on Termux.',
       },
       icon: <CodeIcon className="h-6 w-6" />,
+      img: '/skill-icons/ai-tools.webp',
       accent: 'bg-pink text-white',
       span: '',
       chips: ['LensaREA', 'OpenCode Termux', 'MCP', 'CLI'],
@@ -2498,6 +2517,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
         en: 'Touch topology simulator + device CLI for students without a laptop, plus classroom computer-lab management.',
       },
       icon: <LayersIcon className="h-6 w-6" />,
+      img: '/skill-icons/network-lab.webp',
       accent: 'bg-yellow text-ink',
       span: 'sm:col-span-2 lg:col-span-2',
       chips: ['Netly', 'Vyrja Classroom', 'Packet Tracer'],
@@ -2512,6 +2532,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
         en: '13 public GitHub projects — apps, websites, a game, and CLI tools — built and released in the open.',
       },
       icon: <GitHubIcon className="h-6 w-6" />,
+      img: '/skill-icons/open-source.webp',
       accent: 'bg-pink text-white',
       span: 'sm:col-span-2 lg:col-span-2',
       chips: ['Git / GitHub', '13 proyek'],
@@ -2519,164 +2540,212 @@ function MagicBento({ i18n }: { i18n: I18n }) {
     },
   ];
 
-  const paintGlow = useCallback((clientX: number, clientY: number) => {
-    cardRefs.current.forEach((el) => {
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const dx = Math.max(r.left - clientX, 0, clientX - r.right);
-      const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
-      const dist = Math.hypot(dx, dy);
-      const glow = Math.max(0, 1 - dist / 240);
-      el.style.setProperty('--mx', `${clientX - r.left}px`);
-      el.style.setProperty('--my', `${clientY - r.top}px`);
-      el.style.setProperty('--glow', glow.toFixed(3));
-    });
-  }, []);
-
-  const clearGlow = useCallback(() => {
-    cardRefs.current.forEach((el) => el?.style.setProperty('--glow', '0'));
-  }, []);
-
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (reduced || !near || e.pointerType === 'touch') return;
-    const { clientX, clientY } = e;
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => paintGlow(clientX, clientY));
-  };
-
-  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+  // Scroll progress through the cable stage drives the lime current.
   useEffect(() => {
-    if (!near) clearGlow();
-  }, [near, clearGlow]);
-
-  const onCardPointerDown = (e: React.PointerEvent, index: number) => {
     if (reduced) return;
-    const host = rippleRefs.current[index];
-    const card = cardRefs.current[index];
-    if (!host || !card) return;
-    const r = card.getBoundingClientRect();
-    const size = Math.max(r.width, r.height) * 1.15;
-    const dot = document.createElement('span');
-    dot.style.cssText = `position:absolute;left:${e.clientX - r.left - size / 2}px;top:${e.clientY - r.top - size / 2}px;width:${size}px;height:${size}px;border-radius:9999px;border:3px solid rgba(198,255,51,0.85);background:radial-gradient(circle,rgba(198,255,51,0.22),transparent 65%);pointer-events:none;`;
-    host.appendChild(dot);
-    const anim = dot.animate(
-      [
-        { transform: 'scale(0.12)', opacity: 1 },
-        { transform: 'scale(1)', opacity: 0 },
-      ],
-      { duration: 650, easing: 'cubic-bezier(0.22,1,0.36,1)' },
-    );
-    anim.onfinish = () => dot.remove();
-  };
+    let raf = 0;
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const el = stageRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      const p = clamp01((vh * 0.82 - rect.top) / Math.max(1, rect.height * 0.92));
+      setProgress((prev) => (Math.abs(prev - p) > 0.002 ? p : prev));
+    };
+    const onScroll = () => {
+      if (!ticking) { ticking = true; raf = requestAnimationFrame(update); }
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [reduced]);
+
+  // Glowing tip rides the head of the current.
+  useEffect(() => {
+    const path = glowPathRef.current;
+    const tip = tipRef.current;
+    if (!path || !tip) return;
+    const len = path.getTotalLength();
+    const pt = path.getPointAtLength(len * shownProgress);
+    tip.setAttribute('cx', String(pt.x));
+    tip.setAttribute('cy', String(pt.y));
+    tip.style.opacity = shownProgress > 0.01 && shownProgress < 0.995 ? '1' : '0';
+  }, [shownProgress]);
+
+  const card = cards[active];
 
   return (
-    <div ref={gridRef} onPointerMove={onPointerMove} onPointerLeave={clearGlow}>
-      <RevealGroup
-        className="grid gap-5 sm:grid-cols-2 lg:auto-rows-[minmax(205px,auto)] lg:grid-cols-4"
-        staggerMs={95}
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10">
+      <div
+        ref={stageRef}
+        data-testid="skill-cable"
+        className="relative mx-auto h-[780px] w-full max-w-[620px] sm:h-[880px] lg:h-[960px]"
       >
-        {cards.map((card, i) => (
-          <div key={card.key} className={`reveal-item h-full ${card.span}`}>
-            <article
-              ref={(el) => { cardRefs.current[i] = el; }}
-              onPointerDown={(e) => onCardPointerDown(e, i)}
-              className="group relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/80 shadow-[8px_10px_0_var(--color-ink)] transition-[translate,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[12px_15px_0_var(--color-ink)]"
-              style={{ '--glow': '0', '--mx': '50%', '--my': '50%' } as CSSProperties}
+        <svg
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full overflow-visible"
+          viewBox="0 0 600 1000"
+          preserveAspectRatio="none"
+          fill="none"
+        >
+          <defs>
+            <linearGradient id="cable-current" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#7d39eb" />
+              <stop offset="45%" stopColor="#c6ff33" />
+              <stop offset="100%" stopColor="#c6ff33" />
+            </linearGradient>
+          </defs>
+          {/* the whole cable, thin and faint, always there */}
+          <path d={CABLE_PATH} pathLength={100} stroke="currentColor" strokeWidth="2"
+            vectorEffect="non-scaling-stroke" strokeLinecap="round" className="text-cotton/25" />
+          <path d={CABLE_PATH} pathLength={100} stroke="currentColor" strokeWidth="7"
+            vectorEffect="non-scaling-stroke" strokeLinecap="round" className="text-cotton/[0.06]" />
+          {/* lime current following scroll */}
+          <path
+            ref={glowPathRef}
+            data-testid="skill-cable-current"
+            d={CABLE_PATH}
+            pathLength={100}
+            stroke="url(#cable-current)"
+            strokeWidth="3.5"
+            vectorEffect="non-scaling-stroke"
+            strokeLinecap="round"
+            strokeDasharray="100"
+            strokeDashoffset={100 * (1 - shownProgress)}
+            style={{ filter: 'drop-shadow(0 0 6px rgba(198,255,51,0.75))' }}
+          />
+          {!reduced ? (
+            <path
+              d={CABLE_PATH}
+              pathLength={100}
+              stroke="#eaffb0"
+              strokeWidth="3.5"
+              vectorEffect="non-scaling-stroke"
+              strokeLinecap="round"
+              strokeDasharray="2.5 97.5"
+              className="skill-cable-pulse"
+              style={{ opacity: shownProgress > 0.02 ? 0.9 : 0 }}
+            />
+          ) : null}
+          <circle ref={tipRef} r="7" fill="#c6ff33" style={{ opacity: 0, filter: 'drop-shadow(0 0 10px rgba(198,255,51,0.95))' }} />
+        </svg>
+
+        {cards.map((node, i) => {
+          const at = CABLE_NODES[i];
+          const nodeProgress = (i + 0.55) / cards.length;
+          const lit = shownProgress >= nodeProgress - 0.09;
+          const isActive = active === i;
+          return (
+            <button
+              key={node.key}
+              type="button"
+              data-testid={`skill-node-${node.key}`}
+              aria-pressed={isActive}
+              aria-label={i18n.lang === 'id' ? node.title.id : node.title.en}
+              onClick={() => setActive(i)}
+              className="group absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 outline-none"
+              style={{ left: `${(at.x / 600) * 100}%`, top: `${(at.y / 1000) * 100}%` }}
             >
               <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-[1]"
-                style={{
-                  background:
-                    'radial-gradient(340px circle at var(--mx) var(--my), rgba(198,255,51,0.16), rgba(125,57,235,0.08) 45%, transparent 70%)',
-                  opacity: 'var(--glow)',
-                }}
-              />
+                className={`relative grid h-[76px] w-[76px] place-items-center rounded-full border-[3px] p-1 transition-all duration-500 sm:h-[92px] sm:w-[92px] ${
+                  isActive
+                    ? 'scale-110 border-[#c6ff33] bg-surface-container shadow-[0_0_0_6px_rgba(198,255,51,0.18),0_18px_36px_rgba(0,0,0,0.45)]'
+                    : lit
+                      ? 'border-[#c6ff33]/70 bg-surface-container/90 shadow-[0_10px_26px_rgba(0,0,0,0.4)] group-hover:scale-105'
+                      : 'border-line-strong bg-surface-container/70 opacity-75 saturate-[0.55] group-hover:scale-105 group-hover:opacity-100'
+                } group-focus-visible:ring-4 group-focus-visible:ring-[#c6ff33]`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- local generated skill icon */}
+                <img src={node.img} alt="" draggable={false} loading="lazy" className="max-h-full max-w-full scale-[1.18] object-contain" />
+                <span
+                  aria-hidden="true"
+                  className={`absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full border-2 border-ink font-mono text-[10px] font-black ${lit ? 'bg-[#c6ff33] text-ink' : 'bg-surface-container text-on-surface-variant'}`}
+                >
+                  {i + 1}
+                </span>
+              </span>
               <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-[2] rounded-[inherit]"
-                style={{
-                  boxShadow:
-                    'inset 0 0 0 3px color-mix(in srgb, #c6ff33 calc(var(--glow) * 92%), transparent), inset 0 0 34px color-mix(in srgb, #c6ff33 calc(var(--glow) * 34%), transparent)',
-                }}
-              />
-              <span ref={(el) => { rippleRefs.current[i] = el; }} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[3] overflow-hidden rounded-[inherit]" />
-              <span aria-hidden="true" className={`relative z-[4] block h-2.5 border-b-[3px] border-ink ${i % 2 ? 'bg-yellow' : 'bg-pink'}`} />
-              <div className="relative z-[4] flex flex-1 flex-col p-6 sm:p-7">
-                <div className="flex items-start justify-between gap-4">
-                  <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-[3px] border-ink ${card.accent}`}>
-                    {card.icon}
-                  </span>
-                  <span aria-hidden="true" className="font-display text-4xl font-black tracking-[-.08em] text-cotton/10">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                </div>
-                <p className="mt-5 font-mono text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
-                  <LocText idText={card.label.id} enText={card.label.en} lang={i18n.lang} />
-                </p>
-                <h3 className="mt-2 font-display text-xl font-black tracking-tight text-cotton sm:text-2xl">
-                  <LocText idText={card.title.id} enText={card.title.en} lang={i18n.lang} />
-                </h3>
-                <p className="mt-3 text-sm leading-relaxed text-on-surface-variant">
-                  <LocText idText={card.desc.id} enText={card.desc.en} lang={i18n.lang} />
-                </p>
-                {card.items ? (
-                  <ul className={`mt-5 grid gap-x-5 gap-y-2.5 ${card.items.length > 6 ? 'sm:grid-cols-2' : ''}`}>
-                    {card.items.map((item) => (
-                      <li key={typeof item === 'string' ? item : item.en} className="flex items-center gap-2.5 text-sm text-on-surface-variant">
-                        <CheckIcon className="h-4 w-4 shrink-0 text-primary-container" />
-                        <span>{typeof item === 'string' ? item : <LocText idText={item.id} enText={item.en} lang={i18n.lang} />}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {card.key === 'infra' ? (
-                  <div aria-hidden="true" className="mt-7 hidden rounded-2xl border-2 border-dashed border-line-strong bg-surface/50 px-5 py-4 lg:block">
-                    <div className="flex items-center">
-                      {['Router', 'Switch', 'Lab', 'Server'].map((node, nodeIndex) => (
-                        <span key={node} className="flex flex-1 items-center last:flex-none">
-                          <span className="flex flex-col items-center gap-1.5">
-                            <span className={`h-3.5 w-3.5 rounded-full border-2 border-ink ${nodeIndex % 2 ? 'bg-yellow' : 'bg-pink'}`} />
-                            <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">{node}</span>
-                          </span>
-                          {nodeIndex < 3 ? <span className="mx-2 mb-5 h-0.5 flex-1 bg-line-strong" /> : null}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-                <div className="mt-auto pt-6">
-                  <div className="flex flex-wrap gap-2">
-                    {card.chips.map((chip) => (
-                      <span key={chip} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
-                        {chip}
-                      </span>
-                    ))}
-                  </div>
-                  {card.link ? (
-                    <a
-                      href={card.link.href}
-                      {...(card.link.external ? { target: '_blank', rel: 'noreferrer' } : {})}
-                      className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
-                    >
-                      <LocText idText={card.link.label.id} enText={card.link.label.en} lang={i18n.lang} /> ↗
-                    </a>
-                  ) : null}
-                </div>
-              </div>
-            </article>
+                className={`max-w-[130px] rounded-full px-2.5 py-1 text-center font-mono text-[9px] font-black uppercase leading-tight tracking-[.12em] backdrop-blur-sm transition-colors sm:text-[10px] ${
+                  isActive ? 'bg-[#c6ff33] text-ink' : 'bg-black/45 text-white/85'
+                }`}
+              >
+                <LocText idText={node.label.id} enText={node.label.en} lang={i18n.lang} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <article
+        key={card.key}
+        data-testid="skill-card"
+        className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md [animation:image-arrive_.35s_ease_both] motion-reduce:[animation:none] lg:sticky lg:top-28"
+      >
+        <span aria-hidden="true" className={`block h-2.5 border-b-[3px] border-ink ${active % 2 ? 'bg-yellow' : 'bg-pink'}`} />
+        <div className="p-6 sm:p-7">
+          <div className="flex items-start justify-between gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element -- local generated skill icon */}
+            <img src={card.img} alt="" draggable={false} className="h-24 w-24 scale-110 object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]" />
+            <span aria-hidden="true" className="font-display text-4xl font-black tracking-[-.08em] text-cotton/10">
+              {String(active + 1).padStart(2, '0')}
+            </span>
           </div>
-        ))}
-      </RevealGroup>
+          <p className="mt-4 font-mono text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
+            <LocText idText={card.label.id} enText={card.label.en} lang={i18n.lang} />
+          </p>
+          <h3 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton">
+            <LocText idText={card.title.id} enText={card.title.en} lang={i18n.lang} />
+          </h3>
+          <p className="mt-3 text-sm leading-relaxed text-on-surface-variant">
+            <LocText idText={card.desc.id} enText={card.desc.en} lang={i18n.lang} />
+          </p>
+          {card.items ? (
+            <ul className="mt-5 grid gap-x-5 gap-y-2.5">
+              {card.items.map((item) => (
+                <li key={typeof item === 'string' ? item : item.en} className="flex items-center gap-2.5 text-sm text-on-surface-variant">
+                  <CheckIcon className="h-4 w-4 shrink-0 text-primary-container" />
+                  <span>{typeof item === 'string' ? item : <LocText idText={item.id} enText={item.en} lang={i18n.lang} />}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="mt-6 flex flex-wrap gap-2">
+            {card.chips.map((chip) => (
+              <span key={chip} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
+                {chip}
+              </span>
+            ))}
+          </div>
+          {card.link ? (
+            <a
+              href={card.link.href}
+              {...(card.link.external ? { target: '_blank', rel: 'noreferrer' } : {})}
+              className="mt-5 inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+            >
+              <LocText idText={card.link.label.id} enText={card.link.label.en} lang={i18n.lang} /> ↗
+            </a>
+          ) : null}
+          <p className="mt-6 font-mono text-[10px] font-bold uppercase tracking-[.18em] text-on-surface-variant/60">
+            <LocText idText="Ketuk icon di kabel buat ganti kartu" enText="Tap an icon on the cable to switch cards" lang={i18n.lang} />
+          </p>
+        </div>
+      </article>
     </div>
   );
 }
 
-
 function Skills({ i18n }: { i18n: I18n }) {
   return (
-    <section id="skills" className="relative border-y border-line-strong scroll-mt-16">
-      <div className="mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-36">
+    <section id="skills" className="relative overflow-clip border-y border-line-strong scroll-mt-16">
+      <TechStack i18n={i18n} backdrop />
+      <div className="relative z-10 mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-36">
         <SectionHeading
           index="02"
           kicker={i18n.tx('skills.kicker')}
@@ -2685,8 +2754,6 @@ function Skills({ i18n }: { i18n: I18n }) {
         />
 
         <MagicBento i18n={i18n} />
-
-        <TechStack i18n={i18n} />
       </div>
     </section>
   );
@@ -2703,7 +2770,7 @@ type CoreTechIcon = { slug: string; label: string; url: string; hex?: string; ca
    near its centre (tiles never shift sideways) while the rest stay
    monochrome and dim; left alone the lens drifts on its own.
    Clicking a tile opens it large in the centre with a caption. */
-function TechStack({ i18n }: { i18n: I18n }) {
+function TechStack({ i18n, backdrop = false }: { i18n: I18n; backdrop?: boolean }) {
   const [icons, setIcons] = useState<CoreTechIcon[] | null>(null);
   const [cols, setCols] = useState(12);
   const [open, setOpen] = useState<number | null>(null);
@@ -2775,7 +2842,7 @@ function TechStack({ i18n }: { i18n: I18n }) {
   // Lens animation: transform/opacity/filter written straight to the tile
   // nodes each frame (no React re-render), paused offscreen.
   useEffect(() => {
-    if (!icons?.length || !near) return;
+    if (backdrop || !icons?.length || !near) return;
     let raf = 0;
     let last = performance.now();
     const started = last;
@@ -2824,7 +2891,7 @@ function TechStack({ i18n }: { i18n: I18n }) {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [icons, near, cols, rows, tileCount, reduced]);
+  }, [backdrop, icons, near, cols, rows, tileCount, reduced]);
 
   if (!icons?.length) return null;
 
@@ -2864,6 +2931,25 @@ function TechStack({ i18n }: { i18n: I18n }) {
   };
 
   const openIcon = open !== null ? tiles[open] : null;
+
+  if (backdrop) {
+    // Blurred tech-logo field behind the skill cable: decoration only,
+    // logos stay faintly coloured so the cable reads on top of them.
+    const field = Array.from({ length: 72 }, (_, i) => icons[(i * 7 + Math.floor(i / 8) * 11) % icons.length]);
+    return (
+      <div aria-hidden="true" data-testid="skills-logo-backdrop" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="grid h-full w-full grid-cols-6 content-around gap-10 p-8 opacity-55 sm:grid-cols-8" style={{ filter: 'blur(7px) saturate(0.95) brightness(1.55)' }}>
+          {field.map((icon, i) => (
+            <span key={i} className="flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element -- runtime icon CDN, decorative backdrop */}
+              <img src={icon.url} alt="" loading="lazy" draggable={false} className="h-14 w-14 object-contain sm:h-20 sm:w-20" />
+            </span>
+          ))}
+        </div>
+        <div className="absolute inset-0 bg-surface/35" />
+      </div>
+    );
+  }
 
   return (
     <Reveal className="mt-16" delay={120}>
@@ -4867,20 +4953,16 @@ const RAIL: { id: string; label: string; key: UiKey | null }[] = [
 /**
  * Persistent wayfinding as a curved option wheel on the right edge (own
  * implementation): labels arc around the active section, page scroll spins
- * the wheel, click jumps, mouse/pen drag picks a section on release. A mini
- * lanyard hangs above the wheel and gets a small swing impulse whenever the
- * active section changes. No wheel-event hijacking: page scroll stays native.
+ * the wheel, click jumps, mouse/pen drag picks a section on release.
+ * No wheel-event hijacking: page scroll stays native.
  */
-function SectionRail({ i18n, profile, reduced }: { i18n: I18n; profile: Profile; reduced: boolean }) {
+function SectionRail({ i18n, reduced }: { i18n: I18n; reduced: boolean }) {
   const [active, setActive] = useState('top');
   const activeIndex = Math.max(0, RAIL.findIndex((item) => item.id === active));
   const [pos, setPos] = useState(0);
   const posRef = useRef(0);
   const dragRef = useRef<{ y: number; startPos: number; moved: boolean; pointerId: number } | null>(null);
   const suppressClickRef = useRef(0);
-  const miniRef = useRef<HTMLAnchorElement>(null);
-  const swingRef = useRef({ angle: 0, vel: 0 });
-  const prevActiveRef = useRef(activeIndex);
 
   useEffect(() => {
     const io = new IntersectionObserver(
@@ -4918,36 +5000,6 @@ function SectionRail({ i18n, profile, reduced }: { i18n: I18n; profile: Profile;
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [activeIndex, reduced]);
-
-  // Mini lanyard pendulum: gentle breeze + impulse on section change.
-  useEffect(() => {
-    const delta = activeIndex - prevActiveRef.current;
-    prevActiveRef.current = activeIndex;
-    if (delta !== 0 && !reduced) swingRef.current.vel += clampTo(delta, -2, 2) * 1.15;
-  }, [activeIndex, reduced]);
-
-  useEffect(() => {
-    const el = miniRef.current;
-    if (!el) return;
-    if (reduced) {
-      el.style.transform = 'rotate(0deg)';
-      return;
-    }
-    let raf = 0;
-    let last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
-      last = now;
-      const s = swingRef.current;
-      const breeze = Math.sin(now / 2100) * 0.55;
-      s.vel += (-26 * s.angle - 1.6 * s.vel + breeze) * dt;
-      s.angle += s.vel * dt;
-      el.style.transform = `rotate(${s.angle.toFixed(3)}deg)`;
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [reduced]);
 
   const goTo = (index: number) => {
     const item = RAIL[clampTo(Math.round(index), 0, RAIL.length - 1)];
@@ -5008,29 +5060,6 @@ function SectionRail({ i18n, profile, reduced }: { i18n: I18n; profile: Profile;
       data-testid="section-wheel"
       onPointerDown={onPointerDown}
     >
-      <a
-        ref={miniRef}
-        href="#about"
-        draggable={false}
-        className="wheel-mini-lanyard"
-        data-testid="wheel-mini-lanyard"
-        aria-label={i18n.lang === 'id' ? 'Kartu ID Hilmi — ke bagian Tentang' : 'Hilmi ID card — go to About'}
-        onClick={(event) => {
-          if (Date.now() - suppressClickRef.current < 250) event.preventDefault();
-        }}
-      >
-        <span className="wheel-mini-strap" aria-hidden="true"><span>H.</span></span>
-        <span className="wheel-mini-clip" aria-hidden="true" />
-        <span className="wheel-mini-card" aria-hidden="true">
-          {profile.lanyardPhoto ? (
-            // eslint-disable-next-line @next/next/no-img-element -- admin-served photo, same as the big lanyard card
-            <img src={profile.lanyardPhoto} alt="" draggable={false} />
-          ) : (
-            <span className="wheel-mini-placeholder">H.</span>
-          )}
-          <span className="wheel-mini-name">Hilmi</span>
-        </span>
-      </a>
       {RAIL.map((item, i) => {
         const d = i - (reduced ? activeIndex : pos);
         const ad = Math.abs(d);
@@ -5185,7 +5214,7 @@ export default function Portfolio() {
       <SmoothScroll />
       <ScrollMomentum />
       <ScrollChrome />
-      <SectionRail i18n={i18n} profile={profile} reduced={reduced} />
+      <SectionRail i18n={i18n} reduced={reduced} />
       <Navbar theme={theme} onToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} i18n={i18n} />
 
       <main className="relative z-10">
