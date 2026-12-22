@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
-import { githubFetch, imageRepoConfig, projectPath, imageUrl, readMeta, writeMeta } from '@/lib/images';
+import { githubFetch, imageRepoConfig, projectPath, imageUrl, readMeta, sortBySavedOrder, writeMeta } from '@/lib/images';
+import { normalizeGithubProjectsMeta } from '@/lib/github-projects';
+import type { GithubProjectsMeta } from '@/lib/github-projects';
 import type { Meta } from '@/lib/images';
 import { TECH_ICONS, hasTechIcon, publicTechIcon, techIcon } from '@/lib/tech';
 import { normalizeProfile } from '@/lib/profile';
@@ -22,7 +24,7 @@ async function projectsWithMeta(meta: Meta) {
     throw new Error(`GitHub ${res.status}: ${detail?.message ?? 'gagal membaca folder project'}`);
   }
   const items = (await res.json()) as { name: string; type: string }[];
-  return items
+  return sortBySavedOrder(items, meta.projectOrder)
     .filter((f) => f.type === 'file' && IMAGE_EXT.test(f.name))
     .map((f) => ({
       name: f.name,
@@ -66,6 +68,8 @@ export async function GET(req: NextRequest) {
       icons,
       techStack: meta.techStack,
       profile: meta.profile,
+      githubProjects: meta.githubProjects,
+      projectOrder: meta.projectOrder,
       storageConfigured: Boolean(imageRepoConfig()),
     });
   } catch (e) {
@@ -78,20 +82,30 @@ export async function POST(req: NextRequest) {
   if (!isAuthed(readCookie(req))) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
-  const { projects, certificates, techStack, profile } = (await req.json().catch(() => ({}))) as {
+  const { projects, certificates, techStack, profile, githubProjects, projectOrder } = (await req.json().catch(() => ({}))) as {
     projects?: { name: string; title?: string; desc?: string; techStack?: string[] }[];
     certificates?: { name: string; title?: string; issuer?: string; year?: string; desc?: string; verifyUrl?: string }[];
     techStack?: string[];
     profile?: Partial<Profile>;
+    githubProjects?: GithubProjectsMeta;
+    projectOrder?: string[];
   };
   if (!Array.isArray(projects)) {
     return Response.json({ error: 'invalid body' }, { status: 400 });
   }
+  // Older admin clients do not send the GitHub-project overrides or the
+  // photo order; preserve whatever is already stored instead of wiping it.
+  const existing = githubProjects === undefined || projectOrder === undefined ? await readMeta() : null;
+  const projectNames = projects.map((p) => p.name).filter(Boolean);
   const meta: Meta = {
     projects: {},
     certificates: {},
     techStack: (Array.isArray(techStack) ? techStack : []).filter(hasTechIcon),
     profile: normalizeProfile(profile),
+    githubProjects: normalizeGithubProjectsMeta(githubProjects ?? existing?.githubProjects),
+    projectOrder: Array.isArray(projectOrder)
+      ? [...new Set(projectOrder.filter((name) => projectNames.includes(name)))]
+      : (existing?.projectOrder ?? []).filter((name) => projectNames.includes(name)),
   };
   for (const p of projects) {
     if (p.name) {
