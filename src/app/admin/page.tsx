@@ -298,15 +298,20 @@ export default function AdminPage() {
     setSaving(true);
     setError('');
     setNotice('');
-    const payload: SnapshotData = { projects, certificates, techStack, profile, githubMeta, worldMeta };
+    // World + GitHub text fields keep the raw keystrokes in state (see
+    // editWorld/editGithub); they are normalized/trimmed here, once, at
+    // save time, and state is aligned to the normalized result below.
+    const normalizedGithub = normalizeGithubProjectsMeta(githubMeta);
+    const normalizedWorld = normalizeWorldMeta(worldMeta);
+    const payload: SnapshotData = { projects, certificates, techStack, profile, githubMeta: normalizedGithub, worldMeta: normalizedWorld };
     try {
       const res = await fetch('/api/admin/data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projects, certificates, techStack, profile,
-          githubProjects: normalizeGithubProjectsMeta(githubMeta),
-          world: normalizeWorldMeta(worldMeta),
+          githubProjects: normalizedGithub,
+          world: normalizedWorld,
           projectOrder: projects.map((p) => p.name),
         }),
       });
@@ -315,6 +320,8 @@ export default function AdminPage() {
         setError(data.error ?? 'Gagal menyimpan perubahan.');
         return;
       }
+      setGithubMeta(normalizedGithub);
+      setWorldMeta(normalizedWorld);
       takeSnapshot(payload);
       setLastSavedAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
       setNotice('Semua perubahan berhasil disimpan ke GitHub.');
@@ -534,13 +541,21 @@ export default function AdminPage() {
 
   /* --- GitHub project manager --- */
 
+  // Same raw-draft rule as the Jelajahi Dunia manager below: text edits are
+  // stored exactly as typed, never normalized per keystroke (trimming ate
+  // the space after each word). Normalization happens once at save time
+  // and inside resolveGithubProjects for previews. Move/hide/reset spread
+  // the previous meta untouched so they never trim another project's
+  // in-progress draft. Only an exactly-empty field drops its override
+  // (empty = back to the catalogue default).
   function moveGithub(slug: string, dir: 1 | -1) {
     const order = githubResolved.map((p) => p.slug);
     const index = order.indexOf(slug);
     const target = index + dir;
     if (index < 0 || target < 0 || target >= order.length) return;
     [order[index], order[target]] = [order[target], order[index]];
-    setGithubMeta((previous) => normalizeGithubProjectsMeta({ ...previous, order }));
+    const isDefaultOrder = order.every((item, i) => item === GITHUB_PROJECTS[i].slug);
+    setGithubMeta((previous) => ({ ...previous, order: isDefaultOrder ? undefined : order }));
   }
 
   function toggleGithubHidden(slug: string) {
@@ -548,7 +563,7 @@ export default function AdminPage() {
       const hidden = new Set(previous.hidden ?? []);
       if (hidden.has(slug)) hidden.delete(slug);
       else hidden.add(slug);
-      return normalizeGithubProjectsMeta({ ...previous, hidden: [...hidden] });
+      return { ...previous, hidden: hidden.size ? [...hidden] : undefined };
     });
   }
 
@@ -556,19 +571,13 @@ export default function AdminPage() {
     setGithubMeta((previous) => {
       const edits = { ...(previous.edits ?? {}) };
       const merged: GithubProjectEdit = { ...edits[slug], ...patch };
-      // Drop fields that are empty or identical to the catalogue default so
-      // meta.json only stores real overrides.
-      const base = GITHUB_PROJECTS.find((p) => p.slug === slug);
-      if (base) {
-        if (!merged.title?.trim() || merged.title.trim() === base.title) delete merged.title;
-        if (!merged.categoryId?.trim() || merged.categoryId.trim() === base.category.id) delete merged.categoryId;
-        if (!merged.categoryEn?.trim() || merged.categoryEn.trim() === base.category.en) delete merged.categoryEn;
-        if (!merged.descId?.trim() || merged.descId.trim() === base.desc.id) delete merged.descId;
-        if (!merged.descEn?.trim() || merged.descEn.trim() === base.desc.en) delete merged.descEn;
+      const textFields = ['title', 'categoryId', 'categoryEn', 'descId', 'descEn'] as const;
+      for (const key of textFields) {
+        if (merged[key] === '') delete merged[key];
       }
       if (Object.keys(merged).length) edits[slug] = merged;
       else delete edits[slug];
-      return normalizeGithubProjectsMeta({ ...previous, edits });
+      return { ...previous, edits: Object.keys(edits).length ? edits : undefined };
     });
   }
 
@@ -576,20 +585,30 @@ export default function AdminPage() {
     setGithubMeta((previous) => {
       const edits = { ...(previous.edits ?? {}) };
       delete edits[slug];
-      return normalizeGithubProjectsMeta({ ...previous, edits });
+      return { ...previous, edits: Object.keys(edits).length ? edits : undefined };
     });
   }
 
 
   /* --- Section 06 "Jelajahi Dunia" manager --- */
 
+  // World edits are stored RAW in state, exactly as typed. Normalizing on
+  // every keystroke (normalizeWorldMeta -> cleanText -> trim) ate the space
+  // after each word and the Enter at the end of a line, because the fields
+  // are controlled from this state: "halo " became "halo" before the next
+  // word could be typed. Trimming/validation happens once at save time and
+  // inside resolveWorldScenes/resolveWorldSection for previews, so raw
+  // drafts here are safe. Only an exactly-empty field drops its override
+  // (empty = back to the catalogue default); spaces/newlines alone are kept
+  // while typing and normalized away on save.
   function moveWorld(slug: string, dir: 1 | -1) {
     const order = worldResolved.map((scene) => scene.slug);
     const index = order.indexOf(slug);
     const target = index + dir;
     if (index < 0 || target < 0 || target >= order.length) return;
     [order[index], order[target]] = [order[target], order[index]];
-    setWorldMeta((previous) => normalizeWorldMeta({ ...previous, order }));
+    const isDefaultOrder = order.every((item, i) => item === WORLD_SCENES[i].slug);
+    setWorldMeta((previous) => ({ ...previous, order: isDefaultOrder ? undefined : order }));
   }
 
   function toggleWorldHidden(slug: string) {
@@ -597,7 +616,7 @@ export default function AdminPage() {
       const hidden = new Set(previous.hidden ?? []);
       if (hidden.has(slug)) hidden.delete(slug);
       else hidden.add(slug);
-      return normalizeWorldMeta({ ...previous, hidden: [...hidden] });
+      return { ...previous, hidden: hidden.size ? [...hidden] : undefined };
     });
   }
 
@@ -609,14 +628,9 @@ export default function AdminPage() {
       // meta.json only stores real overrides.
       const base = WORLD_SCENES.find((scene) => scene.slug === slug);
       if (base) {
-        const textFields = [
-          ['titleId', base.title.id], ['titleEn', base.title.en],
-          ['bodyId', base.body.id], ['bodyEn', base.body.en],
-          ['eyebrowId', base.eyebrow.id], ['eyebrowEn', base.eyebrow.en],
-          ['shortId', base.short.id], ['shortEn', base.short.en],
-        ] as const;
-        for (const [key, fallback] of textFields) {
-          if (!merged[key]?.trim() || merged[key]!.trim() === fallback) delete merged[key];
+        const textFields = ['titleId', 'titleEn', 'bodyId', 'bodyEn', 'eyebrowId', 'eyebrowEn', 'shortId', 'shortEn'] as const;
+        for (const key of textFields) {
+          if (merged[key] === '') delete merged[key];
         }
         const sameTags = (a?: string[], b?: string[]) => Boolean(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
         if (!merged.tagsId?.length || sameTags(merged.tagsId, base.tags.map((t) => t.id))) delete merged.tagsId;
@@ -626,7 +640,7 @@ export default function AdminPage() {
       }
       if (Object.keys(merged).length) edits[slug] = merged;
       else delete edits[slug];
-      return normalizeWorldMeta({ ...previous, edits });
+      return { ...previous, edits: Object.keys(edits).length ? edits : undefined };
     });
   }
 
@@ -634,23 +648,18 @@ export default function AdminPage() {
     setWorldMeta((previous) => {
       const edits = { ...(previous.edits ?? {}) };
       delete edits[slug];
-      return normalizeWorldMeta({ ...previous, edits });
+      return { ...previous, edits: Object.keys(edits).length ? edits : undefined };
     });
   }
 
   function editWorldSection(patch: WorldSectionEdit) {
     setWorldMeta((previous) => {
       const merged: WorldSectionEdit = { ...(previous.section ?? {}), ...patch };
-      const defaults = [
-        ['kickerId', WORLD_SECTION_DEFAULTS.kicker.id], ['kickerEn', WORLD_SECTION_DEFAULTS.kicker.en],
-        ['headingId', WORLD_SECTION_DEFAULTS.heading.id], ['headingEn', WORLD_SECTION_DEFAULTS.heading.en],
-        ['introId', WORLD_SECTION_DEFAULTS.intro.id], ['introEn', WORLD_SECTION_DEFAULTS.intro.en],
-        ['finaleId', WORLD_SECTION_DEFAULTS.finale.id], ['finaleEn', WORLD_SECTION_DEFAULTS.finale.en],
-      ] as const;
-      for (const [key, fallback] of defaults) {
-        if (!merged[key]?.trim() || merged[key]!.trim() === fallback) delete merged[key];
+      const textFields = ['kickerId', 'kickerEn', 'headingId', 'headingEn', 'introId', 'introEn', 'finaleId', 'finaleEn'] as const;
+      for (const key of textFields) {
+        if (merged[key] === '') delete merged[key];
       }
-      return normalizeWorldMeta({ ...previous, section: merged });
+      return { ...previous, section: Object.keys(merged).length ? merged : undefined };
     });
   }
 
@@ -1065,7 +1074,7 @@ export default function AdminPage() {
               <p className="mt-3 text-xs leading-relaxed text-on-surface-variant/70">Bawaan judul ID: {WORLD_SECTION_DEFAULTS.heading.id} · EN: {WORLD_SECTION_DEFAULTS.heading.en}</p>
               <p className="mt-1 text-xs leading-relaxed text-on-surface-variant/70">Bawaan intro ID: {WORLD_SECTION_DEFAULTS.intro.id}</p>
               {worldMeta.section && Object.keys(worldMeta.section).length ? (
-                <button type="button" onClick={() => setWorldMeta((previous) => normalizeWorldMeta({ ...previous, section: undefined }))} className={`mt-4 min-h-11 rounded-full border border-yellow/50 px-4 py-2.5 text-xs font-black text-yellow hover:bg-yellow/10 ${focusRing}`}>
+                <button type="button" onClick={() => setWorldMeta((previous) => ({ ...previous, section: undefined }))} className={`mt-4 min-h-11 rounded-full border border-yellow/50 px-4 py-2.5 text-xs font-black text-yellow hover:bg-yellow/10 ${focusRing}`}>
                   Reset teks section ke bawaan
                 </button>
               ) : null}
