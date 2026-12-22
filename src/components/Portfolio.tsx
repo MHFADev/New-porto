@@ -1514,77 +1514,82 @@ function GlobeScene({ reduced, location }: { reduced: boolean; location: string 
   );
 }
 
-/* Coloured ASCII portrait, generated in code on a 2D canvas from the
-   admin photo (profile.lanyardPhoto). The photo is sampled into a grid
-   of symbol characters (" .:-=+*#%@") by luminance, each character
-   coloured with its source pixel (saturation lifted), over a faint copy
-   of the real photo so the face stays recognisable. Every character
-   sits on a spring: moving the cursor/touch across the card pushes the
-   nearby characters aside, swells and brightens them, and they swing
-   back when the cursor passes — a wave of ASCII following the pointer,
-   parting to reveal the photo underneath like a lens. Without a photo
-   the same pipeline renders an H. placeholder pattern, still
-   interactive. The render loop only runs while the pointer is active
-   or the springs are settling, pauses offscreen, and reduced-motion
-   gets a still, readable ASCII portrait. */
-const ASCII_RAMP = ' .:-=+*#%@';
-type AsciiCell = {
-  ox: number; oy: number; x: number; y: number; vx: number; vy: number;
-  ch: string; color: string; bright: string; alpha: number;
+/* Coloured particle portrait, generated in code on a 2D canvas from the
+   admin photo (profile.lanyardPhoto) — our own lightweight take on a
+   particle image: the photo is sampled into a capped field of coloured
+   dots (size/opacity from luminance, colour from the source pixel with
+   saturation lifted) over a faint copy of the real photo, so the face
+   reads from the dots and stays recognisable underneath. Moving the
+   cursor/touch across the card makes nearby particles swirl apart
+   (tangential + radial force) and reform on a light spring when it
+   passes, parting to reveal the photo like a lens.
+
+   Performance is the point of this version (the ASCII grid before it
+   felt heavy on Hilmi's phone): a hard particle budget (~3,300 desktop,
+   ~1,600 on narrow / low-core devices), DPR capped at 1.5 (1.25
+   mobile), one physics step, no per-particle shadow/gradient, colours
+   cached at build time, and zero work at rest — the rAF loop only runs
+   while the pointer is moving over the card or particles are still
+   settling, then draws one still frame and stops completely. No
+   automatic sweep on arrival. Pauses offscreen / flipped / hidden tab;
+   reduced-motion gets the still particle portrait. Without a photo
+   the same pipeline renders an H. placeholder, still interactive. */
+type ParticleField = {
+  n: number;
+  ox: Float32Array; oy: Float32Array;
+  x: Float32Array; y: Float32Array;
+  vx: Float32Array; vy: Float32Array;
+  rad: Float32Array; alpha: Float32Array;
+  color: string[];
 };
-function AsciiPortrait({ src, lang, reduced, active }: {
+function ParticlePortrait({ src, lang, reduced, active }: {
   src?: string; lang: string; reduced: boolean; active: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const cellsRef = useRef<AsciiCell[]>([]);
-  const geomRef = useRef({ w: 0, h: 0, cellW: 3, cellH: 4.4, font: 4.6 });
+  const fieldRef = useRef<ParticleField | null>(null);
+  const geomRef = useRef({ w: 0, h: 0, dpr: 1 });
   const pointerRef = useRef({ x: -999, y: -999, vx: 0, vy: 0, active: false, lastAt: 0 });
   const rafRef = useRef(0);
   const runningRef = useRef(false);
   const activeRef = useRef(active);
   const reducedRef = useRef(reduced);
+  const frameMsRef = useRef(0);
+  const frameCountRef = useRef(0);
   useEffect(() => {
     activeRef.current = active;
     reducedRef.current = reduced;
   });
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const sweptRef = useRef(false);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
-    const cells = cellsRef.current;
-    if (!canvas || !cells.length) return;
+    const f = fieldRef.current;
+    if (!canvas || !f) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const { w, h, font } = geomRef.current;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const { w, h, dpr } = geomRef.current;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    ctx.font = `700 ${font}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     const p = pointerRef.current;
-    const radius = 88;
-    for (const c of cells) {
-      const dx = c.x - p.x;
-      const dy = c.y - p.y;
-      const d2 = dx * dx + dy * dy;
-      const prox = p.active && d2 < radius * radius ? 1 - Math.sqrt(d2) / radius : 0;
-      const disp = Math.hypot(c.x - c.ox, c.y - c.oy);
-      const glow = clamp01(prox * 1.15 + disp / 26);
-      ctx.globalAlpha = clamp01(c.alpha + glow * 0.35);
-      ctx.fillStyle = glow > 0.28 ? c.bright : c.color;
-      if (glow > 0.04) {
-        const scale = 1 + glow * 1.1;
-        ctx.save();
-        ctx.translate(c.x, c.y);
-        ctx.scale(scale, scale);
-        ctx.fillText(c.ch, 0, 0);
-        ctx.restore();
-      } else {
-        ctx.fillText(c.ch, c.x, c.y);
+    const radius = 80;
+    for (let i = 0; i < f.n; i++) {
+      let prox = 0;
+      if (p.active) {
+        const dx = f.x[i] - p.x;
+        if (dx > -radius && dx < radius) {
+          const dy = f.y[i] - p.y;
+          if (dy > -radius && dy < radius) {
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d < radius) prox = 1 - d / radius;
+          }
+        }
       }
+      ctx.globalAlpha = prox > 0 ? Math.min(1, f.alpha[i] + prox * 0.35) : f.alpha[i];
+      ctx.fillStyle = f.color[i];
+      ctx.beginPath();
+      ctx.arc(f.x[i], f.y[i], prox > 0 ? f.rad[i] * (1 + prox * 0.9) : f.rad[i], 0, 6.2832);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }, []);
@@ -1596,14 +1601,18 @@ function AsciiPortrait({ src, lang, reduced, active }: {
     const w = wrap.clientWidth;
     const h = wrap.clientHeight;
     if (w < 40 || h < 40) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // Hard budget: narrow screens and low-core phones get half the field.
+    const weak = window.innerWidth < 820 || (navigator.hardwareConcurrency || 8) <= 4;
+    const budget = weak ? 1600 : 3300;
+    const dpr = Math.min(weak ? 1.25 : 1.5, window.devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    const cols = Math.round(clampTo(w / 2.85, 88, 118));
+    const spacing = Math.sqrt((w * h) / budget);
+    const cols = Math.max(24, Math.floor(w / spacing));
+    const rows = Math.max(24, Math.floor(h / spacing));
     const cellW = w / cols;
-    const cellH = cellW * 1.34;
-    const rows = Math.max(24, Math.floor(h / cellH));
-    geomRef.current = { w, h, cellW, cellH, font: cellW * 1.58 };
+    const cellH = h / rows;
+    geomRef.current = { w, h, dpr };
 
     // Source: the admin photo, or a drawn H. placeholder pattern.
     const sample = document.createElement('canvas');
@@ -1614,8 +1623,8 @@ function AsciiPortrait({ src, lang, reduced, active }: {
     const img = imgRef.current;
     if (src && img && img.complete && img.naturalWidth > 0) {
       // Exactly the same cover-crop as the faint photo underneath
-      // (object-fit: cover, object-position: 50% 16%), so the ASCII
-      // characters sit precisely on the photo's own structure.
+      // (object-fit: cover, object-position: 50% 16%), so the particles
+      // sit precisely on the photo's own structure.
       const targetAspect = w / h;
       const srcAspect = img.naturalWidth / img.naturalHeight;
       let sw = img.naturalWidth;
@@ -1647,7 +1656,6 @@ function AsciiPortrait({ src, lang, reduced, active }: {
       violet.addColorStop(1, 'rgba(125,57,235,0)');
       sctx.fillStyle = violet;
       sctx.fillRect(0, 0, cols, rows);
-      // Head-and-shoulders silhouette + big H. mark, sampled like a photo.
       sctx.fillStyle = '#e8e4da';
       sctx.beginPath();
       sctx.arc(cols / 2, rows * 0.4, cols * 0.21, 0, Math.PI * 2);
@@ -1672,57 +1680,73 @@ function AsciiPortrait({ src, lang, reduced, active }: {
       const i = (clampTo(y, 0, rows - 1) * cols + clampTo(x, 0, cols - 1)) * 4;
       return (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
     };
-    const cells: AsciiCell[] = [];
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
+    const cap = cols * rows;
+    const f: ParticleField = {
+      n: 0,
+      ox: new Float32Array(cap), oy: new Float32Array(cap),
+      x: new Float32Array(cap), y: new Float32Array(cap),
+      vx: new Float32Array(cap), vy: new Float32Array(cap),
+      rad: new Float32Array(cap), alpha: new Float32Array(cap),
+      color: [],
+    };
+    const baseRad = Math.min(cellW, cellH);
+    for (let y = 0; y < rows && f.n < budget; y++) {
+      for (let x = 0; x < cols && f.n < budget; x++) {
         const i = (y * cols + x) * 4;
         const r = data[i];
         const g = data[i + 1];
         const b = data[i + 2];
         const lum = lumAt(x, y);
-        // Shadow lift (the photo's left side runs dark) + contrast/gamma
-        // so hair, eyes, collar and tie read from the characters alone.
-        const lifted = lum + (1 - lum) * lum * 0.42;
-        let t = clamp01((lifted - 0.02) / 0.96);
-        t = Math.pow(t, 0.52);
-        // Edge boost: facial features get a denser symbol.
         const edge = Math.max(
           Math.abs(lum - lumAt(x + 1, y)),
           Math.abs(lum - lumAt(x, y + 1)),
         );
+        // Near-black background with no edge: skip the dot entirely.
+        if (lum < 0.025 && edge < 0.08) continue;
+        // Shadow lift (the photo's left side runs dark) + contrast/gamma
+        // so hair, eyes, collar and tie read from the dots alone.
+        const lifted = lum + (1 - lum) * lum * 0.42;
+        let t = clamp01((lifted - 0.02) / 0.96);
+        t = Math.pow(t, 0.52);
         if (edge > 0.055) t = clamp01(t + Math.min(0.3, edge * 1.5));
-        const ch = ASCII_RAMP[Math.min(ASCII_RAMP.length - 1, Math.floor(t * ASCII_RAMP.length))];
-        if (ch === ' ') continue;
         const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        const sat = (v: number, f: number, lift: number) =>
-          Math.round(clampTo(gray + (v - gray) * f, 0, 255) * (1 - lift) + 255 * lift * t);
-        const lift = 0.14 + (1 - t) * 0.16;
-        const color = `rgb(${sat(r, 1.55, lift)},${sat(g, 1.55, lift)},${sat(b, 1.55, lift)})`;
-        const bright = `rgb(${sat(r, 1.9, 0.34)},${sat(g, 1.9, 0.34)},${sat(b, 1.9, 0.34)})`;
-        const ox = (x + 0.5) * cellW;
-        const oy = (y + 0.5) * cellH;
-        cells.push({
-          ox, oy, x: ox, y: oy, vx: 0, vy: 0, ch, color, bright,
-          alpha: 0.58 + 0.42 * t,
-        });
+        const lift = 0.1 + (1 - t) * 0.12;
+        const sat = (v: number) =>
+          Math.round(clampTo(gray + (v - gray) * 1.45, 0, 255) * (1 - lift) + 255 * lift * t);
+        const n = f.n++;
+        f.ox[n] = f.x[n] = (x + 0.5) * cellW;
+        f.oy[n] = f.y[n] = (y + 0.5) * cellH;
+        f.rad[n] = baseRad * (0.17 + 0.3 * t);
+        f.alpha[n] = 0.38 + 0.62 * t;
+        f.color[n] = `rgb(${sat(r)},${sat(g)},${sat(b)})`;
       }
     }
-    cellsRef.current = cells;
+    fieldRef.current = f;
+    wrap.dataset.particleCount = String(f.n);
+    wrap.dataset.particleBudget = String(budget);
+    wrap.dataset.particleDpr = String(dpr);
     draw();
   }, [src, draw]);
 
   const stopLoop = useCallback(() => {
     runningRef.current = false;
     cancelAnimationFrame(rafRef.current);
+    if (wrapRef.current) wrapRef.current.dataset.particleState = 'idle';
   }, []);
 
-  const resetCells = useCallback(() => {
-    for (const c of cellsRef.current) Object.assign(c, { x: c.ox, y: c.oy, vx: 0, vy: 0 });
+  const resetParticles = useCallback(() => {
+    const f = fieldRef.current;
+    if (!f) return;
+    f.x.set(f.ox);
+    f.y.set(f.oy);
+    f.vx.fill(0);
+    f.vy.fill(0);
   }, []);
 
   const startLoop = useCallback(() => {
-    if (runningRef.current || reducedRef.current || !activeRef.current) return;
+    if (runningRef.current || reducedRef.current || !activeRef.current || !fieldRef.current) return;
     runningRef.current = true;
+    if (wrapRef.current) wrapRef.current.dataset.particleState = 'running';
     let last = performance.now();
     const tick = (now: number) => {
       if (!runningRef.current) return;
@@ -1731,45 +1755,61 @@ function AsciiPortrait({ src, lang, reduced, active }: {
         draw();
         return;
       }
+      const t0 = performance.now();
       const dt = Math.min(0.033, (now - last) / 1000 || 1 / 60);
       last = now;
+      const f = fieldRef.current;
+      if (!f) { stopLoop(); return; }
       const p = pointerRef.current;
-      const radius = 88;
+      const radius = 80;
       const speed = Math.hypot(p.vx, p.vy);
-      const strength = 3300 * (0.55 + Math.min(1.6, speed / 900));
-      let energy = 0;
-      const steps = 2;
-      const h = dt / steps;
-      for (let s = 0; s < steps; s++) {
-        for (const c of cellsRef.current) {
-          let ax = (c.ox - c.x) * 95 - c.vx * 7.5;
-          let ay = (c.oy - c.y) * 95 - c.vy * 7.5;
-          if (p.active) {
-            const dx = c.x - p.x;
-            const dy = c.y - p.y;
-            const d = Math.hypot(dx, dy);
-            if (d < radius && d > 0.01) {
-              const fall = 1 - d / radius;
-              const push = strength * fall * fall;
-              ax += (dx / d) * push + (-dy / d) * push * 0.22;
-              ay += (dy / d) * push + (dx / d) * push * 0.22;
+      const strength = 2600 * (0.5 + Math.min(1.3, speed / 1000));
+      const damp = Math.exp(-7.5 * dt);
+      let maxDisp = 0;
+      let maxVel = 0;
+      for (let i = 0; i < f.n; i++) {
+        let ax = (f.ox[i] - f.x[i]) * 110;
+        let ay = (f.oy[i] - f.y[i]) * 110;
+        if (p.active) {
+          const dx = f.x[i] - p.x;
+          if (dx > -radius && dx < radius) {
+            const dy = f.y[i] - p.y;
+            if (dy > -radius && dy < radius) {
+              const d = Math.sqrt(dx * dx + dy * dy);
+              if (d < radius && d > 0.01) {
+                const fall = 1 - d / radius;
+                const push = strength * fall * fall;
+                // Swirl: mostly tangential, some radial — dots orbit
+                // apart around the cursor instead of just fleeing it.
+                ax += ((dx / d) * 0.55 + (-dy / d) * 0.95) * push;
+                ay += ((dy / d) * 0.55 + (dx / d) * 0.95) * push;
+              }
             }
           }
-          c.vx += ax * h;
-          c.vy += ay * h;
-          c.x += c.vx * h;
-          c.y += c.vy * h;
-          if (s === steps - 1) {
-            energy = Math.max(energy, Math.abs(c.x - c.ox), Math.abs(c.y - c.oy), Math.abs(c.vx) / 60, Math.abs(c.vy) / 60);
-          }
         }
+        f.vx[i] = (f.vx[i] + ax * dt) * damp;
+        f.vy[i] = (f.vy[i] + ay * dt) * damp;
+        f.x[i] += f.vx[i] * dt;
+        f.y[i] += f.vy[i] * dt;
+        const disp = Math.abs(f.x[i] - f.ox[i]) + Math.abs(f.y[i] - f.oy[i]);
+        if (disp > maxDisp) maxDisp = disp;
+        const vel = Math.abs(f.vx[i]) + Math.abs(f.vy[i]);
+        if (vel > maxVel) maxVel = vel;
       }
-      // Pointer velocity decays so a resting cursor holds a gentle parting.
       p.vx *= Math.pow(0.02, dt);
       p.vy *= Math.pow(0.02, dt);
       draw();
-      if (!p.active && energy < 0.35) {
-        for (const c of cellsRef.current) Object.assign(c, { x: c.ox, y: c.oy, vx: 0, vy: 0 });
+      // Frame-cost telemetry for verification (cheap: EMA + rare write).
+      const cost = performance.now() - t0;
+      frameMsRef.current = frameMsRef.current === 0 ? cost : frameMsRef.current * 0.9 + cost * 0.1;
+      if (++frameCountRef.current % 20 === 0 && wrapRef.current) {
+        wrapRef.current.dataset.particleFrameMs = frameMsRef.current.toFixed(2);
+      }
+      const pointerStill = !p.active || speed < 25;
+      if (pointerStill && maxVel < 6 && (p.active || maxDisp < 0.6)) {
+        // Settled (or holding a still parting under a resting cursor):
+        // one still frame, then zero work until the pointer moves again.
+        if (!p.active) resetParticles();
         draw();
         stopLoop();
         return;
@@ -1777,9 +1817,9 @@ function AsciiPortrait({ src, lang, reduced, active }: {
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [draw, stopLoop]);
+  }, [draw, stopLoop, resetParticles]);
 
-  // Load the photo, (re)build the grid on resize, draw the still portrait.
+  // Load the photo, (re)build the field on resize, draw the still portrait.
   useEffect(() => {
     let cancelled = false;
     if (src) {
@@ -1806,47 +1846,18 @@ function AsciiPortrait({ src, lang, reduced, active }: {
     return () => { cancelled = true; ro?.disconnect(); };
   }, [src, build]);
 
-  // One gentle virtual sweep across the face when the card first appears,
-  // so the ASCII visibly breathes once and invites the cursor.
-  useEffect(() => {
-    if (!active || reduced || sweptRef.current || !cellsRef.current.length) return;
-    sweptRef.current = true;
-    const { w, h } = geomRef.current;
-    const p = pointerRef.current;
-    const t0 = performance.now();
-    p.active = true;
-    p.y = h * 0.38;
-    const sweep = (now: number) => {
-      const t = (now - t0) / 1300;
-      if (t >= 1 || !activeRef.current) {
-        p.active = false;
-        p.x = -999; p.y = -999;
-        return;
-      }
-      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      const nx = w * (0.08 + 0.84 * eased);
-      p.vx = (nx - p.x) * 8;
-      p.x = nx;
-      p.y = h * (0.38 + Math.sin(t * Math.PI) * 0.1);
-      startLoop();
-      requestAnimationFrame(sweep);
-    };
-    const id = requestAnimationFrame(sweep);
-    return () => cancelAnimationFrame(id);
-  }, [active, reduced, startLoop]);
-
   useEffect(() => {
     if (!active) {
       pointerRef.current.active = false;
       stopLoop();
-      resetCells();
+      resetParticles();
       draw();
     }
-  }, [active, draw, stopLoop, resetCells]);
+  }, [active, draw, stopLoop, resetParticles]);
 
   useEffect(() => () => stopLoop(), [stopLoop]);
 
-  const updatePointer = (event: React.PointerEvent, impulseOnly = false) => {
+  const updatePointer = (event: React.PointerEvent) => {
     const wrap = wrapRef.current;
     if (!wrap || reducedRef.current) return;
     const rect = wrap.getBoundingClientRect();
@@ -1862,32 +1873,36 @@ function AsciiPortrait({ src, lang, reduced, active }: {
     p.x = nx;
     p.y = ny;
     p.lastAt = now;
-    p.active = !impulseOnly;
-    wrap.style.setProperty('--ascii-x', `${(nx / rect.width) * 100}%`);
-    wrap.style.setProperty('--ascii-y', `${(ny / rect.height) * 100}%`);
+    // Mouse button held = dragging the lanyard card: particles settle.
+    p.active = !(event.pointerType === 'mouse' && event.buttons > 0);
+    wrap.style.setProperty('--particle-x', `${(nx / rect.width) * 100}%`);
+    wrap.style.setProperty('--particle-y', `${(ny / rect.height) * 100}%`);
     startLoop();
   };
 
   return (
     <div
       ref={wrapRef}
-      className="lanyard-ascii"
-      data-testid="lanyard-ascii"
+      className="lanyard-particle"
+      data-testid="lanyard-particle"
+      data-particle-state="idle"
       aria-hidden="true"
-      onPointerMove={(e) => updatePointer(e)}
-      onPointerDown={(e) => updatePointer(e, true)}
+      onPointerMove={updatePointer}
+      onPointerDown={updatePointer}
       onPointerLeave={() => { pointerRef.current.active = false; startLoop(); }}
       onPointerCancel={() => { pointerRef.current.active = false; }}
     >
       {src ? (
-        // eslint-disable-next-line @next/next/no-img-element -- admin photo under the ASCII lens
-        <img className="lanyard-ascii-photo" src={src} alt="" draggable={false} />
+        // eslint-disable-next-line @next/next/no-img-element -- admin photo under the particle lens
+        <img className="lanyard-particle-photo" src={src} alt="" draggable={false} />
       ) : null}
-      <canvas ref={canvasRef} className="lanyard-ascii-canvas" />
-      <span className="lanyard-ascii-spot" />
-      <span className="lanyard-ascii-chip">ASCII · {lang === 'id' ? 'GERAKKAN KURSOR' : 'MOVE CURSOR'}</span>
+      <canvas ref={canvasRef} className="lanyard-particle-canvas" />
+      <span className="lanyard-particle-spot" />
+      <span className="lanyard-particle-chip">
+        {lang === 'id' ? 'PARTIKEL · GERAKKAN KURSOR' : 'PARTICLES · MOVE CURSOR'}
+      </span>
       {!src ? (
-        <span className="lanyard-ascii-empty">{lang === 'id' ? 'FOTO DARI ADMIN' : 'PHOTO FROM ADMIN'}</span>
+        <span className="lanyard-particle-empty">{lang === 'id' ? 'FOTO DARI ADMIN' : 'PHOTO FROM ADMIN'}</span>
       ) : null}
     </div>
   );
@@ -2240,12 +2255,12 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
 .lanyard-front .lanyard-status{color:rgba(255,255,255,.78)}
 .lanyard-front .lanyard-status i{background:#c6ff33;box-shadow:0 0 0 1.2cqw rgba(198,255,51,.16)}
 .lanyard-front .lanyard-year{color:rgba(255,255,255,.42)}
-.lanyard-ascii{position:relative;margin-top:3.6cqw;flex:1 1 auto;min-height:36cqw;border-radius:4cqw;overflow:hidden;background:#08080d;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 -34px 44px -18px rgba(8,8,13,.9)}
-.lanyard-ascii-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 16%;display:block;pointer-events:none;opacity:.34;filter:saturate(1.15) contrast(1.05)}
-.lanyard-ascii-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
-.lanyard-ascii-spot{position:absolute;inset:0;pointer-events:none;background:radial-gradient(150px circle at var(--ascii-x,50%) var(--ascii-y,38%),rgba(198,255,51,.13),rgba(125,57,235,.08) 45%,transparent 70%)}
-.lanyard-ascii-chip{position:absolute;left:3.4cqw;bottom:3.2cqw;font:700 clamp(8px,3cqw,9.5px) var(--font-jet),monospace;letter-spacing:.18em;color:rgba(198,255,51,.85);background:rgba(8,8,13,.55);border:1px solid rgba(198,255,51,.28);border-radius:99px;padding:1.4cqw 2.6cqw;pointer-events:none}
-.lanyard-ascii-empty{position:absolute;left:0;right:0;bottom:11cqw;text-align:center;font:700 2.9cqw var(--font-jet),monospace;letter-spacing:.26em;color:rgba(255,255,255,.55);pointer-events:none}
+.lanyard-particle{position:relative;margin-top:3.6cqw;flex:1 1 auto;min-height:36cqw;border-radius:4cqw;overflow:hidden;background:#08080d;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 -34px 44px -18px rgba(8,8,13,.9)}
+.lanyard-particle-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 16%;display:block;pointer-events:none;opacity:.34;filter:saturate(1.15) contrast(1.05)}
+.lanyard-particle-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.lanyard-particle-spot{position:absolute;inset:0;pointer-events:none;background:radial-gradient(150px circle at var(--particle-x,50%) var(--particle-y,38%),rgba(198,255,51,.13),rgba(125,57,235,.08) 45%,transparent 70%)}
+.lanyard-particle-chip{position:absolute;left:3.4cqw;bottom:3.2cqw;font:700 clamp(8px,3cqw,9.5px) var(--font-jet),monospace;letter-spacing:.18em;color:rgba(198,255,51,.85);background:rgba(8,8,13,.55);border:1px solid rgba(198,255,51,.28);border-radius:99px;padding:1.4cqw 2.6cqw;pointer-events:none}
+.lanyard-particle-empty{position:absolute;left:0;right:0;bottom:11cqw;text-align:center;font:700 2.9cqw var(--font-jet),monospace;letter-spacing:.26em;color:rgba(255,255,255,.55);pointer-events:none}
 .lanyard-hint{position:absolute;bottom:8px;left:0;right:0;text-align:center;font:700 9.5px var(--font-jet),monospace;letter-spacing:.24em;color:var(--color-on-surface-variant);opacity:.5;pointer-events:none}
 `}</style>
       <div ref={shadowRef} className="lanyard-shadow" aria-hidden="true" />
@@ -2301,7 +2316,7 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
               <span className="lanyard-mark" aria-hidden="true">H<span>.</span></span>
               <span className="lanyard-handle">@mieeeg0reng_</span>
             </div>
-            <AsciiPortrait src={profile.lanyardPhoto} lang={i18n.lang} reduced={reduced} active={near && !flipped} />
+            <ParticlePortrait src={profile.lanyardPhoto} lang={i18n.lang} reduced={reduced} active={near && !flipped} />
             <div className="lanyard-name">{profile.name}</div>
             <div className="lanyard-role">{role}</div>
             <div className="lanyard-front-foot">
