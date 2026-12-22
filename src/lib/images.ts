@@ -1,5 +1,7 @@
 import { DEFAULT_PROFILE, normalizeProfile } from '@/lib/profile';
 import type { Profile } from '@/lib/profile';
+import { normalizeGithubProjectsMeta } from '@/lib/github-projects';
+import type { GithubProjectsMeta } from '@/lib/github-projects';
 
 const GH_API = 'https://api.github.com/repos';
 
@@ -10,7 +12,24 @@ export type Meta = {
   certificates: Record<string, CertificateMeta>;
   techStack: string[];
   profile: Profile;
+  /** Admin overrides for the static GitHub-project catalogue (optional in
+   *  old meta.json files; normalized to {} when absent). */
+  githubProjects: GithubProjectsMeta;
+  /** Display order of photo-project file names (optional in old files). */
+  projectOrder: string[];
 };
+
+export function emptyMeta(): Meta {
+  return { projects: {}, certificates: {}, techStack: [], profile: DEFAULT_PROFILE, githubProjects: {}, projectOrder: [] };
+}
+
+/** Sort items by a saved name order; unlisted items keep their incoming
+ *  order after the listed ones (fallback = previous behaviour). */
+export function sortBySavedOrder<T extends { name: string }>(items: T[], order: string[] | undefined): T[] {
+  if (!order?.length) return items;
+  const rank = new Map(order.map((name, i) => [name, i]));
+  return [...items].sort((a, b) => (rank.get(a.name) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.name) ?? Number.MAX_SAFE_INTEGER));
+}
 
 export type RepoConfig = { owner: string; repo: string; pat: string };
 
@@ -52,21 +71,25 @@ export async function githubFetch(cfg: RepoConfig, path: string, accept: 'raw' |
 
 export async function readMeta(): Promise<Meta> {
   const cfg = imageRepoConfig();
-  if (!cfg) return { projects: {}, certificates: {}, techStack: [], profile: DEFAULT_PROFILE };
+  if (!cfg) return emptyMeta();
   const res = await githubFetch(cfg, `${projectPath()}/meta.json`, 'json');
-  if (!res.ok) return { projects: {}, certificates: {}, techStack: [], profile: DEFAULT_PROFILE };
+  if (!res.ok) return emptyMeta();
   try {
     const data = (await res.json()) as { content?: string };
-    if (!data.content) return { projects: {}, certificates: {}, techStack: [], profile: DEFAULT_PROFILE };
+    if (!data.content) return emptyMeta();
     const parsed = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8')) as Partial<Meta>;
     return {
       projects: parsed.projects ?? {},
       certificates: parsed.certificates ?? {},
       techStack: Array.isArray(parsed.techStack) ? parsed.techStack : [],
       profile: normalizeProfile(parsed.profile),
+      githubProjects: normalizeGithubProjectsMeta(parsed.githubProjects),
+      projectOrder: Array.isArray(parsed.projectOrder)
+        ? [...new Set(parsed.projectOrder.filter((n): n is string => typeof n === 'string'))]
+        : [],
     };
   } catch {
-    return { projects: {}, certificates: {}, techStack: [], profile: DEFAULT_PROFILE };
+    return emptyMeta();
   }
 }
 
