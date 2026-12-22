@@ -2058,10 +2058,11 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
             offsetTargetRef.current = clampOffset(Math.round(offsetRef.current));
           }
         } else {
-          // Auto-slide: idle, visible, untouched. Ping-pongs at the ends;
-          // any scroll/drag/hover/focus pauses it and user input wins.
+          // Auto-slide: idle and visible. Ping-pongs at the ends; scroll,
+          // drag or keyboard focus pause it and user input wins. Hover alone
+          // does not pause it — a resting cursor should not freeze the reel.
           const idle = now - lastInteractRef.current > 3500 && now - lastScrollRef.current > 3500;
-          if (idle && !hoverRef.current && !focusRef.current && total > 1) {
+          if (idle && !focusRef.current && total > 1) {
             offsetTargetRef.current = clampOffset(offsetTargetRef.current + autoDirRef.current * dt * 0.24);
             if (offsetTargetRef.current >= total - 1 && autoDirRef.current === 1) {
               autoDirRef.current = -1;
