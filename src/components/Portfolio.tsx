@@ -7,8 +7,8 @@ import type { CSSProperties, ReactNode, SVGProps } from 'react';
 import { animate, onScroll, stagger } from 'animejs';
 import type { JSAnimation, ScrollObserver } from 'animejs';
 import { DEFAULT_PROFILE } from '@/lib/profile';
-import { GITHUB_PROJECTS } from '@/lib/github-projects';
-import type { GithubProject } from '@/lib/github-projects';
+import { GITHUB_PROJECTS, WORLD_IMAGE_PREFIX, resolveWorldSection, visibleWorldScenes } from '@/lib/github-projects';
+import type { GithubProject, ResolvedWorldSection, VisibleWorldScene } from '@/lib/github-projects';
 import type { Profile } from '@/lib/profile';
 import PhysicsWrapper from '@/components/PhysicsWrapper';
 import ScrollHero from '@/components/ScrollHero';
@@ -3114,7 +3114,12 @@ function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: Github
     let live = true;
     fetch('/api/projects')
       .then((r) => (r.ok ? r.json() : []))
-      .then((list) => live && setProjects(Array.isArray(list) && list.length ? list : FALLBACK_PROJECTS))
+      .then((list) => {
+        // Section 06 scene uploads share the photo storage folder with a
+        // reserved prefix; they belong to the Jelajahi Dunia tab only.
+        const photos = Array.isArray(list) ? list.filter((p) => !String(p?.name ?? '').startsWith(WORLD_IMAGE_PREFIX)) : [];
+        if (live) setProjects(photos.length ? photos : FALLBACK_PROJECTS);
+      })
       .catch(() => live && setProjects(FALLBACK_PROJECTS));
     return () => {
       live = false;
@@ -3250,52 +3255,17 @@ function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: Github
   );
 }
 
-const WORLD_STOPS = [
-  {
-    img: '/foto/WhatsApp%20Image%202026-07-22%20at%2009.57.08.webp',
-    eyebrow: { en: '01 · The bench', id: '01 · Meja kerja' },
-    short: { en: 'The bench', id: 'Meja kerja' },
-    title: { en: 'From the workbench up.', id: 'Dari meja kerja ke atas.' },
-    body: { en: 'Every system I touch gets the same treatment: diagnosed, stabilized, documented.', id: 'Setiap sistem yang saya sentuh mendapat perlakuan yang sama: didiagnosis, distabilkan, didokumentasikan.' },
-    tags: [{ en: 'Support', id: 'Dukungan' }, { en: 'Troubleshooting', id: 'Pemecahan Masalah' }, { en: 'Maintenance', id: 'Perawatan' }],
-    accent: '#c6ff33',
-  },
-  {
-    img: '/foto/IMG_20260709_130641.webp',
-    eyebrow: { en: '02 · The code', id: '02 · Kode' },
-    short: { en: 'The code', id: 'Kode' },
-    title: { en: 'Where maintenance meets software.', id: 'Saat perawatan bertemu perangkat lunak.' },
-    body: { en: 'Support tools, dashboards, and full apps, shipped with Next.js & TypeScript.', id: 'Alat pendukung, dasbor, dan aplikasi penuh, dibangun dengan Next.js & TypeScript.' },
-    tags: ['Next.js', 'TypeScript', 'Full-Stack'],
-    accent: '#7d39eb',
-  },
-  {
-    img: '/foto/WhatsApp%20Image%202026-07-09%20at%2012.06.57.webp',
-    eyebrow: { en: '03 · On the floor', id: '03 · Di lapangan' },
-    short: { en: 'On the floor', id: 'Di lapangan' },
-    title: { en: 'Hands-on support.', id: 'Dukungan langsung di lokasi.' },
-    body: { en: 'Close to the end user, on-site when it counts, calm under pressure.', id: 'Dekat dengan pengguna akhir, hadir di lokasi saat dibutuhkan, tenang di bawah tekanan.' },
-    tags: [{ en: 'IT Support', id: 'Dukungan IT' }, { en: 'Network', id: 'Jaringan' }, { en: 'On-site', id: 'Di Lokasi' }],
-    accent: '#ffffff',
-  },
-  {
-    img: '/foto/WhatsApp%20Image%202026-07-11%20at%2012.08.26.webp',
-    eyebrow: { en: '04 · The infrastructure', id: '04 · Infrastruktur' },
-    short: { en: 'Infrastructure', id: 'Infrastruktur' },
-    title: { en: 'Keeping systems alive.', id: 'Menjaga sistem tetap hidup.' },
-    body: { en: 'Servers, switches, and the connections between them, stable and monitored.', id: 'Server, switch, dan koneksi di antaranya, stabil dan terpantau.' },
-    tags: [{ en: 'Infrastructure', id: 'Infrastruktur' }, 'Server', { en: 'Network', id: 'Jaringan' }],
-    accent: '#a678ff',
-  },
-];
-
-function WorldScroll({ i18n }: { i18n: I18n }) {
+/* Section 06 catalogue + admin overrides live in @/lib/github-projects;
+   the root component fetches overrides via /api/github-projects and the
+   static defaults render first / stay as fallback on any failure. */
+function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedWorldSection; scenes: VisibleWorldScene[] }) {
   const sectionRef = useRef<HTMLElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(-1);
   const reduced = useReducedMotion();
+  const scenesKey = scenes.map((scene) => `${scene.slug}:${scene.img}`).join('|');
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -3392,7 +3362,7 @@ function WorldScroll({ i18n }: { i18n: I18n }) {
       if (next !== lastActive) {
         lastActive = next;
         setActive(next);
-        if (next >= 0) sticky.style.setProperty('--world-accent', WORLD_STOPS[next].accent);
+        if (next >= 0 && scenes[next]) sticky.style.setProperty('--world-accent', scenes[next].accent);
         else sticky.style.removeProperty('--world-accent');
       }
       if (Math.abs(skew) > 0.02) raf = requestAnimationFrame(frame);
@@ -3417,7 +3387,9 @@ function WorldScroll({ i18n }: { i18n: I18n }) {
       cancelAnimationFrame(raf);
       reset();
     };
-  }, [reduced]);
+    // scenesKey: re-measure when admin overrides change the scene set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reduced, scenesKey]);
 
   const jumpTo = (index: number) => {
     const section = sectionRef.current;
@@ -3432,6 +3404,10 @@ function WorldScroll({ i18n }: { i18n: I18n }) {
     window.scrollTo({ top, behavior: reduced ? 'auto' : 'smooth' });
   };
 
+  // Every scene hidden in admin: drop the section entirely instead of
+  // leaving an empty pinned shell behind.
+  if (!scenes.length) return null;
+
   return (
     <section id="story" ref={sectionRef} data-static={reduced ? 'true' : undefined} className="world-section relative border-y border-line-strong scroll-mt-16">
       <div ref={stickyRef} className="world-sticky sticky top-0 h-screen overflow-hidden flex items-center">
@@ -3443,21 +3419,23 @@ function WorldScroll({ i18n }: { i18n: I18n }) {
         </div>
         <div ref={trackRef} className="world-track relative flex items-stretch gap-8 sm:gap-12 px-[7vw] will-change-transform">
           <article className="world-intro shrink-0 flex flex-col justify-center w-[84vw] lg:w-[62vw] xl:w-[48vw] pr-6">
-            <span className="world-kicker"><LocText idText="CATATAN LAPANGAN / 2026" enText="FIELD NOTES / 2026" lang={i18n.lang} /></span>
+            <span className="world-kicker"><LocText idText={section.kicker.id} enText={section.kicker.en} lang={i18n.lang} /></span>
             <h2 className="font-display font-black tracking-[-0.055em] text-[clamp(3.4rem,8vw,7.8rem)] leading-[.9] text-cotton mt-5">
-              {i18n.lang === 'id' ? <>KERJA<br />NYATA.<br /><span className="text-pink">DUNIA</span> NYATA.</> : i18n.lang === 'en' ? <>REAL<br />WORK.<br /><span className="text-pink">REAL</span> WORLD.</> : <LocText idText="Kerja nyata. Dunia nyata." enText="Real work. Real world." lang={i18n.lang} />}
+              {section.headingEdited
+                ? <span className="whitespace-pre-line"><LocText idText={section.heading.id} enText={section.heading.en} lang={i18n.lang} /></span>
+                : i18n.lang === 'id' ? <>KERJA<br />NYATA.<br /><span className="text-pink">DUNIA</span> NYATA.</> : i18n.lang === 'en' ? <>REAL<br />WORK.<br /><span className="text-pink">REAL</span> WORLD.</> : <LocText idText={section.heading.id} enText={section.heading.en} lang={i18n.lang} />}
             </h2>
             <p className="mt-7 max-w-lg text-on-surface-variant text-base sm:text-lg leading-relaxed">
-              <LocText idText="Gerakkan pandangan menyamping sementara halaman bergerak ke bawah. Tur dunia kecil melalui sistem, kode, dan kerja langsung di balik setiap hasil." enText="Drag your eyes sideways while the page moves down. A small world tour through the systems, code, and hands-on work behind every result." lang={i18n.lang} />
+              <LocText idText={section.intro.id} enText={section.intro.en} lang={i18n.lang} />
             </p>
             <div className="mt-8 flex items-center gap-3 font-mono text-[11px] font-bold tracking-[.18em] text-cyan">
               <LocText idText="TERUS GULIR" enText="KEEP SCROLLING" lang={i18n.lang} /> <span className="text-2xl">→</span>
             </div>
           </article>
 
-          {WORLD_STOPS.map((scene, index) => (
+          {scenes.map((scene, index) => (
             <article
-              key={scene.eyebrow.en}
+              key={scene.slug}
               className={`world-card world-card-${index + 1} shrink-0 w-[84vw] sm:w-[70vw] lg:w-[56vw] xl:w-[46rem]`}
               style={{ '--scene-accent': scene.accent } as CSSProperties}
             >
@@ -3469,11 +3447,11 @@ function WorldScroll({ i18n }: { i18n: I18n }) {
                 <div className="world-card-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</div>
               </div>
               <div className="world-card-copy">
-                <p className="font-mono text-[10px] sm:text-xs font-bold tracking-[.18em] uppercase" style={{ color: scene.accent }}><LocText idText={scene.eyebrow.id} enText={scene.eyebrow.en} lang={i18n.lang} /></p>
+                <p className="font-mono text-[10px] sm:text-xs font-bold tracking-[.18em] uppercase" style={{ color: scene.accent }}><LocText idText={scene.eyebrowEdited ? scene.eyebrow.id : scene.eyebrow.id.replace(/^\d+/, String(index + 1).padStart(2, '0'))} enText={scene.eyebrowEdited ? scene.eyebrow.en : scene.eyebrow.en.replace(/^\d+/, String(index + 1).padStart(2, '0'))} lang={i18n.lang} /></p>
                 <h3 className="font-display font-black text-2xl sm:text-4xl tracking-[-.03em] text-cotton mt-3"><LocText idText={scene.title.id} enText={scene.title.en} lang={i18n.lang} /></h3>
                 <p className="text-on-surface-variant mt-3 leading-relaxed max-w-xl"><LocText idText={scene.body.id} enText={scene.body.en} lang={i18n.lang} /></p>
                 <div className="flex flex-wrap gap-2 mt-5">
-                  {scene.tags.map((tag) => <span key={typeof tag === 'string' ? tag : tag.en} className="world-tag">{typeof tag === 'string' ? tag : <LocText idText={tag.id} enText={tag.en} lang={i18n.lang} />}</span>)}
+                  {scene.tags.map((tag, tagIndex) => <span key={`${tag.en}-${tagIndex}`} className="world-tag"><LocText idText={tag.id} enText={tag.en} lang={i18n.lang} /></span>)}
                 </div>
               </div>
             </article>
@@ -3482,7 +3460,9 @@ function WorldScroll({ i18n }: { i18n: I18n }) {
           <article className="world-finale shrink-0 w-[84vw] lg:w-[48vw] flex flex-col items-start justify-center pr-[8vw]">
             <div className="finale-face" aria-hidden="true"><span>•</span><span>ᴗ</span><span>•</span></div>
             <p className="world-kicker mt-7"><LocText idText="TUJUAN AKHIR" enText="FINAL DESTINATION" lang={i18n.lang} /></p>
-            <h2 className="font-display font-black tracking-[-.05em] text-4xl sm:text-6xl text-cotton mt-4">{i18n.lang === 'id' ? <>PROYEK BESAR<br /><span className="text-lime">ANDA BERIKUTNYA.</span></> : i18n.lang === 'en' ? <>YOUR NEXT<br /><span className="text-lime">BIG THING.</span></> : <LocText idText="Proyek besar Anda berikutnya." enText="Your next big thing." lang={i18n.lang} />}</h2>
+            <h2 className="font-display font-black tracking-[-.05em] text-4xl sm:text-6xl text-cotton mt-4">{section.finaleEdited
+                ? <span className="whitespace-pre-line"><LocText idText={section.finale.id} enText={section.finale.en} lang={i18n.lang} /></span>
+                : i18n.lang === 'id' ? <>PROYEK BESAR<br /><span className="text-lime">ANDA BERIKUTNYA.</span></> : i18n.lang === 'en' ? <>YOUR NEXT<br /><span className="text-lime">BIG THING.</span></> : <LocText idText={section.finale.id} enText={section.finale.en} lang={i18n.lang} />}</h2>
             <a href="#contact" className="cartoon-button cartoon-button-primary inline-flex items-center gap-2 mt-8 rounded-full px-7 py-3.5 text-sm font-black">
               <LocText idText="Wujudkan sekarang" enText="Let's make it real" lang={i18n.lang} /> <ArrowUpRightIcon className="w-4 h-4" />
             </a>
@@ -3490,9 +3470,9 @@ function WorldScroll({ i18n }: { i18n: I18n }) {
         </div>
 
         <nav className="world-steps" aria-label="Journey scenes">
-          {WORLD_STOPS.map((scene, index) => (
+          {scenes.map((scene, index) => (
             <button
-              key={scene.short.en}
+              key={scene.slug}
               type="button"
               onClick={() => jumpTo(index)}
               aria-current={active === index ? 'step' : undefined}
@@ -3686,6 +3666,8 @@ export default function Portfolio() {
   const [introReady, setIntroReady] = useState(false);
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [githubProjects, setGithubProjects] = useState<GithubProject[]>(GITHUB_PROJECTS);
+  const [worldSection, setWorldSection] = useState<ResolvedWorldSection>(() => resolveWorldSection());
+  const [worldScenes, setWorldScenes] = useState<VisibleWorldScene[]>(() => visibleWorldScenes());
   const reduced = useReducedMotion();
   const completeIntro = useCallback(() => setIntroReady(true), []);
 
@@ -3721,6 +3703,10 @@ export default function Portfolio() {
         if (live && data && Array.isArray(data.projects)) {
           setGithubProjects(data.projects as GithubProject[]);
         }
+        if (live && data?.world && Array.isArray(data.world.scenes) && data.world.section) {
+          setWorldScenes(data.world.scenes as VisibleWorldScene[]);
+          setWorldSection(data.world.section as ResolvedWorldSection);
+        }
       })
       .catch(() => undefined);
     return () => { live = false; };
@@ -3754,7 +3740,7 @@ export default function Portfolio() {
         <GitHubContributions profile={profile} i18n={i18n} />
         <Certificates i18n={i18n} />
         <Projects i18n={i18n} githubProjects={githubProjects} />
-        <WorldScroll i18n={i18n} />
+        <WorldScroll i18n={i18n} section={worldSection} scenes={worldScenes} />
         <Contact profile={profile} i18n={i18n} />
       </main>
 
