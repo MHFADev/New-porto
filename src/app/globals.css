@@ -839,4 +839,41 @@ h1, h2, h3 { text-wrap: balance; }
 /* Skill cable: a bright pulse packet travelling the wire. */
 .skill-cable-pulse { animation: skill-cable-pulse 3.2s linear infinite; }
 @keyframes skill-cable-pulse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
-@media (prefers-reduced-motion: reduce) { .skill-cable-pulse { animation: none; } }
+
+/* Skill card change is deliberately slow so arriving at a node feels
+   like an event: the old card drifts out while the new one settles in
+   over ~1.2s, icon first, then title, copy, skills and chips rising
+   in stagger. */
+.skill-card-enter { animation: skill-card-enter 1.2s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes skill-card-enter {
+  from { opacity: 0; transform: translateY(26px) scale(.985); filter: blur(8px); }
+  55% { opacity: 1; filter: blur(0); }
+  to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+.skill-card-leave { animation: skill-card-leave .6s cubic-bezier(.5, 0, .75, 0) both; }
+@keyframes skill-card-leave {
+  from { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+  to { opacity: 0; transform: translateY(-18px) scale(.99); filter: blur(6px); }
+}
+.skill-card-enter .skill-card-icon { animation: skill-card-icon 1.15s cubic-bezier(.22, 1.25, .36, 1) both; }
+@keyframes skill-card-icon {
+  from { opacity: 0; transform: scale(.55) rotate(-7deg); }
+  60% { opacity: 1; transform: scale(1.16) rotate(2deg); }
+  to { opacity: 1; transform: scale(1.1) rotate(0); }
+}
+.skill-card-enter .skill-card-rise { animation: skill-card-rise .85s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes skill-card-rise {
+  from { opacity: 0; transform: translateY(16px); filter: blur(5px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+/* One glow pulse from the node that just opened. */
+.skill-node-pulse { animation: skill-node-pulse 1.25s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes skill-node-pulse {
+  from { opacity: .95; transform: scale(1); box-shadow: 0 0 0 0 rgba(198, 255, 51, .45); }
+  to { opacity: 0; transform: scale(1.55); box-shadow: 0 0 0 18px rgba(198, 255, 51, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skill-cable-pulse, .skill-card-enter, .skill-card-leave,
+  .skill-card-enter .skill-card-icon, .skill-card-enter .skill-card-rise,
+  .skill-node-pulse { animation: none; }
+}
