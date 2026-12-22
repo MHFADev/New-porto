@@ -6,10 +6,15 @@ import { DEFAULT_PROFILE } from '@/lib/profile';
 import type { Profile } from '@/lib/profile';
 import {
   GITHUB_PROJECTS,
+  WORLD_IMAGE_PREFIX,
+  WORLD_SCENES,
+  WORLD_SECTION_DEFAULTS,
   normalizeGithubProjectsMeta,
+  normalizeWorldMeta,
   resolveGithubProjects,
+  resolveWorldScenes,
 } from '@/lib/github-projects';
-import type { GithubProjectEdit, GithubProjectsMeta } from '@/lib/github-projects';
+import type { GithubProjectEdit, GithubProjectsMeta, ResolvedWorldScene, WorldMeta, WorldSceneEdit, WorldSectionEdit } from '@/lib/github-projects';
 import {
   CertificateEditor,
   EmptyState,
@@ -18,7 +23,9 @@ import {
   LoadingScreen,
   LoginScreen,
   Notice,
+  ProfileArea,
   ProfileEditor,
+  ProfileField,
   ProjectEditor,
   SearchBar,
   SectionTitle,
@@ -36,7 +43,7 @@ import type { Certificate, Icon, Project } from './editors';
 
 type State = 'loading' | 'auth' | 'ready';
 type PickerTarget = { kind: 'global' } | { kind: 'project'; name: string };
-type Tab = 'overview' | 'profil' | 'sertifikat' | 'tech' | 'foto' | 'github';
+type Tab = 'overview' | 'profil' | 'sertifikat' | 'tech' | 'foto' | 'github' | 'dunia';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -45,6 +52,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'tech', label: 'Tech Stack' },
   { id: 'foto', label: 'Project Foto' },
   { id: 'github', label: 'Proyek GitHub' },
+  { id: 'dunia', label: 'Jelajahi Dunia' },
 ];
 
 type SnapshotData = {
@@ -53,6 +61,7 @@ type SnapshotData = {
   techStack: string[];
   profile: Profile;
   githubMeta: GithubProjectsMeta;
+  worldMeta: WorldMeta;
 };
 
 /** Canonical serialization for dirty-checking. The snapshot taken right
@@ -68,6 +77,7 @@ function serialize(data: SnapshotData): string {
     techStack: data.techStack,
     profile: data.profile,
     githubMeta: normalizeGithubProjectsMeta(data.githubMeta),
+    worldMeta: normalizeWorldMeta(data.worldMeta),
   });
 }
 
@@ -88,6 +98,7 @@ export default function AdminPage() {
   const [techStack, setTechStack] = useState<string[]>([]);
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [githubMeta, setGithubMeta] = useState<GithubProjectsMeta>({});
+  const [worldMeta, setWorldMeta] = useState<WorldMeta>({});
   const [storageConfigured, setStorageConfigured] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -113,8 +124,10 @@ export default function AdminPage() {
   const iconMap = useMemo(() => new Map(icons.map((icon) => [icon.slug, icon])), [icons]);
   const githubResolved = useMemo(() => resolveGithubProjects(githubMeta), [githubMeta]);
   const githubVisible = githubResolved.filter((p) => !p.hidden).length;
+  const worldResolved = useMemo(() => resolveWorldScenes(worldMeta), [worldMeta]);
+  const worldVisible = worldResolved.filter((scene) => !scene.hidden).length;
 
-  const currentData: SnapshotData = { projects, certificates, techStack, profile, githubMeta };
+  const currentData: SnapshotData = { projects, certificates, techStack, profile, githubMeta, worldMeta };
   const dirty = snapshotRef.current !== null && serialize(currentData) !== snapshotRef.current;
 
   function takeSnapshot(data: SnapshotData) {
@@ -138,6 +151,7 @@ export default function AdminPage() {
       projects: Project[]; certificates: Certificate[]; icons: Icon[];
       techStack: string[]; profile: Profile; storageConfigured: boolean;
       githubProjects?: GithubProjectsMeta;
+      world?: WorldMeta;
     };
     const loaded: SnapshotData = {
       projects: (data.projects ?? []).map((p) => ({ ...p, title: p.title ?? '', desc: p.desc ?? '', techStack: p.techStack ?? [] })),
@@ -146,7 +160,10 @@ export default function AdminPage() {
       })),
       techStack: data.techStack ?? [],
       profile: data.profile,
-      githubMeta: normalizeGithubProjectsMeta(data.githubProjects),
+      // World overrides have their own state/tab; strip them out of the
+      // GitHub meta so the two managers never overwrite each other.
+      githubMeta: normalizeGithubProjectsMeta({ ...data.githubProjects, world: undefined }),
+      worldMeta: normalizeWorldMeta(data.world ?? data.githubProjects?.world),
     };
     setProjects(loaded.projects);
     setCertificates(loaded.certificates);
@@ -155,6 +172,7 @@ export default function AdminPage() {
     setTechStack(loaded.techStack);
     setProfile(loaded.profile);
     setGithubMeta(loaded.githubMeta);
+    setWorldMeta(loaded.worldMeta);
     setStorageConfigured(data.storageConfigured);
     takeSnapshot(loaded);
     setState('ready');
@@ -280,7 +298,7 @@ export default function AdminPage() {
     setSaving(true);
     setError('');
     setNotice('');
-    const payload: SnapshotData = { projects, certificates, techStack, profile, githubMeta };
+    const payload: SnapshotData = { projects, certificates, techStack, profile, githubMeta, worldMeta };
     try {
       const res = await fetch('/api/admin/data', {
         method: 'POST',
@@ -288,6 +306,7 @@ export default function AdminPage() {
         body: JSON.stringify({
           projects, certificates, techStack, profile,
           githubProjects: normalizeGithubProjectsMeta(githubMeta),
+          world: normalizeWorldMeta(worldMeta),
           projectOrder: projects.map((p) => p.name),
         }),
       });
@@ -329,6 +348,7 @@ export default function AdminPage() {
     setTechStack(restored.techStack);
     setProfile(restored.profile);
     setGithubMeta(restored.githubMeta);
+    setWorldMeta(restored.worldMeta);
     setError('');
     setNotice('Perubahan dibuang. Data kembali ke versi terakhir tersimpan.');
   }
@@ -560,6 +580,114 @@ export default function AdminPage() {
     });
   }
 
+
+  /* --- Section 06 "Jelajahi Dunia" manager --- */
+
+  function moveWorld(slug: string, dir: 1 | -1) {
+    const order = worldResolved.map((scene) => scene.slug);
+    const index = order.indexOf(slug);
+    const target = index + dir;
+    if (index < 0 || target < 0 || target >= order.length) return;
+    [order[index], order[target]] = [order[target], order[index]];
+    setWorldMeta((previous) => normalizeWorldMeta({ ...previous, order }));
+  }
+
+  function toggleWorldHidden(slug: string) {
+    setWorldMeta((previous) => {
+      const hidden = new Set(previous.hidden ?? []);
+      if (hidden.has(slug)) hidden.delete(slug);
+      else hidden.add(slug);
+      return normalizeWorldMeta({ ...previous, hidden: [...hidden] });
+    });
+  }
+
+  function editWorld(slug: string, patch: WorldSceneEdit) {
+    setWorldMeta((previous) => {
+      const edits = { ...(previous.edits ?? {}) };
+      const merged: WorldSceneEdit = { ...edits[slug], ...patch };
+      // Drop fields that are empty or identical to the catalogue default so
+      // meta.json only stores real overrides.
+      const base = WORLD_SCENES.find((scene) => scene.slug === slug);
+      if (base) {
+        const textFields = [
+          ['titleId', base.title.id], ['titleEn', base.title.en],
+          ['bodyId', base.body.id], ['bodyEn', base.body.en],
+          ['eyebrowId', base.eyebrow.id], ['eyebrowEn', base.eyebrow.en],
+          ['shortId', base.short.id], ['shortEn', base.short.en],
+        ] as const;
+        for (const [key, fallback] of textFields) {
+          if (!merged[key]?.trim() || merged[key]!.trim() === fallback) delete merged[key];
+        }
+        const sameTags = (a?: string[], b?: string[]) => Boolean(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
+        if (!merged.tagsId?.length || sameTags(merged.tagsId, base.tags.map((t) => t.id))) delete merged.tagsId;
+        if (!merged.tagsEn?.length || sameTags(merged.tagsEn, base.tags.map((t) => t.en))) delete merged.tagsEn;
+        if (!merged.image?.trim() || merged.image === base.img) delete merged.image;
+        if (!merged.accent || merged.accent.toLowerCase() === base.accent.toLowerCase()) delete merged.accent;
+      }
+      if (Object.keys(merged).length) edits[slug] = merged;
+      else delete edits[slug];
+      return normalizeWorldMeta({ ...previous, edits });
+    });
+  }
+
+  function resetWorldEdit(slug: string) {
+    setWorldMeta((previous) => {
+      const edits = { ...(previous.edits ?? {}) };
+      delete edits[slug];
+      return normalizeWorldMeta({ ...previous, edits });
+    });
+  }
+
+  function editWorldSection(patch: WorldSectionEdit) {
+    setWorldMeta((previous) => {
+      const merged: WorldSectionEdit = { ...(previous.section ?? {}), ...patch };
+      const defaults = [
+        ['kickerId', WORLD_SECTION_DEFAULTS.kicker.id], ['kickerEn', WORLD_SECTION_DEFAULTS.kicker.en],
+        ['headingId', WORLD_SECTION_DEFAULTS.heading.id], ['headingEn', WORLD_SECTION_DEFAULTS.heading.en],
+        ['introId', WORLD_SECTION_DEFAULTS.intro.id], ['introEn', WORLD_SECTION_DEFAULTS.intro.en],
+        ['finaleId', WORLD_SECTION_DEFAULTS.finale.id], ['finaleEn', WORLD_SECTION_DEFAULTS.finale.en],
+      ] as const;
+      for (const [key, fallback] of defaults) {
+        if (!merged[key]?.trim() || merged[key]!.trim() === fallback) delete merged[key];
+      }
+      return normalizeWorldMeta({ ...previous, section: merged });
+    });
+  }
+
+  async function uploadWorldImage(slug: string, file: File) {
+    if (!IMAGE_TYPES.includes(file.type)) {
+      setError(`${file.name}: format gambar belum didukung.`);
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError(`${file.name}: ukuran maksimal 8 MB.`);
+      return;
+    }
+    setError('');
+    setNotice('');
+    setUploadInfo([`${file.name} · ${formatBytes(file.size)}`]);
+    setUploading(`world-${slug}`);
+    try {
+      // Reserved prefix: the file shares the photo storage folder but is
+      // filtered out of the photo-project lists (admin + public).
+      const renamed = new File([file], `${WORLD_IMAGE_PREFIX}${slug}-${file.name}`, { type: file.type });
+      const form = new FormData();
+      form.append('file', renamed);
+      const res = await fetch('/api/admin/images', { method: 'POST', body: form });
+      const data = (await res.json().catch(() => ({}))) as { project?: Project; error?: string };
+      if (!res.ok || !data.project) {
+        setError(data.error ?? `Gagal mengunggah ${file.name}.`);
+        return;
+      }
+      editWorld(slug, { image: data.project.url });
+      setNotice(`Gambar scene terunggah (${formatBytes(file.size)}). Simpan semua perubahan untuk menampilkannya di website.`);
+    } catch {
+      setError('Koneksi gagal saat mengunggah gambar scene.');
+    } finally {
+      setUploading('');
+    }
+  }
+
   function openPicker(target: PickerTarget) {
     setPickerTarget(target);
     setIconQuery('');
@@ -599,6 +727,7 @@ export default function AdminPage() {
     tech: String(techStack.length),
     foto: String(projects.length),
     github: `${githubVisible}/${githubResolved.length}`,
+    dunia: `${worldVisible}/${worldResolved.length}`,
   };
 
   const filteredProjects = projects.filter((p) => {
@@ -638,6 +767,8 @@ export default function AdminPage() {
   if (!techStack.length) issues.push({ label: 'Core tech stack masih kosong.', tab: 'tech' });
   const githubHidden = githubResolved.length - githubVisible;
   if (githubHidden) issues.push({ label: `${githubHidden} proyek GitHub sedang disembunyikan dari website.`, tab: 'github' });
+  const worldHidden = worldResolved.length - worldVisible;
+  if (worldHidden) issues.push({ label: worldVisible === 0 ? 'Semua scene Jelajahi Dunia disembunyikan — section 06 tidak tampil di website.' : `${worldHidden} scene Jelajahi Dunia sedang disembunyikan dari website.`, tab: 'dunia' });
 
   return (
     <main className="min-h-screen bg-surface pb-24 text-on-surface">
@@ -910,6 +1041,56 @@ export default function AdminPage() {
             )}
           </section>
         ) : null}
+
+        {tab === 'dunia' ? (
+          <section role="tabpanel" aria-label="Jelajahi Dunia">
+            <div className="mb-5">
+              <SectionTitle index="06" title="Jelajahi Dunia" description="Section 06 di website: judul, intro, dan scene perjalanan horizontalnya. Sembunyikan, urutkan, edit teks ID/EN, chip, warna aksen, atau ganti gambar tiap scene. Field yang dikosongkan kembali ke bawaan. Kalau semua scene disembunyikan, section-nya hilang dari website." />
+              <p className="text-xs text-on-surface-variant/70">{worldVisible} dari {worldResolved.length} scene tampil di website.</p>
+            </div>
+
+            <section className={`${panelCls} mb-6`}>
+              <h3 className="mb-1 font-display text-base font-black text-cotton">Teks section</h3>
+              <p className="mb-4 text-xs text-on-surface-variant">Kosongkan field untuk kembali ke teks bawaan (placeholder). Judul dan penutup bisa multi-baris dengan Enter.</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ProfileField label="Kicker (ID)" value={worldMeta.section?.kickerId ?? ''} onChange={(kickerId) => editWorldSection({ kickerId })} placeholder={WORLD_SECTION_DEFAULTS.kicker.id} />
+                <ProfileField label="Kicker (EN)" value={worldMeta.section?.kickerEn ?? ''} onChange={(kickerEn) => editWorldSection({ kickerEn })} placeholder={WORLD_SECTION_DEFAULTS.kicker.en} />
+                <ProfileArea label="Judul besar (ID)" value={worldMeta.section?.headingId ?? ''} onChange={(headingId) => editWorldSection({ headingId })} rows={2} />
+                <ProfileArea label="Big heading (EN)" value={worldMeta.section?.headingEn ?? ''} onChange={(headingEn) => editWorldSection({ headingEn })} rows={2} />
+                <ProfileArea label="Intro (ID)" value={worldMeta.section?.introId ?? ''} onChange={(introId) => editWorldSection({ introId })} rows={3} />
+                <ProfileArea label="Intro (EN)" value={worldMeta.section?.introEn ?? ''} onChange={(introEn) => editWorldSection({ introEn })} rows={3} />
+                <ProfileArea label="Penutup / finale (ID)" value={worldMeta.section?.finaleId ?? ''} onChange={(finaleId) => editWorldSection({ finaleId })} rows={2} />
+                <ProfileArea label="Finale (EN)" value={worldMeta.section?.finaleEn ?? ''} onChange={(finaleEn) => editWorldSection({ finaleEn })} rows={2} />
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-on-surface-variant/70">Bawaan judul ID: {WORLD_SECTION_DEFAULTS.heading.id} · EN: {WORLD_SECTION_DEFAULTS.heading.en}</p>
+              <p className="mt-1 text-xs leading-relaxed text-on-surface-variant/70">Bawaan intro ID: {WORLD_SECTION_DEFAULTS.intro.id}</p>
+              {worldMeta.section && Object.keys(worldMeta.section).length ? (
+                <button type="button" onClick={() => setWorldMeta((previous) => normalizeWorldMeta({ ...previous, section: undefined }))} className={`mt-4 min-h-11 rounded-full border border-yellow/50 px-4 py-2.5 text-xs font-black text-yellow hover:bg-yellow/10 ${focusRing}`}>
+                  Reset teks section ke bawaan
+                </button>
+              ) : null}
+            </section>
+
+            <div className="space-y-4">
+              {worldResolved.map((scene, index) => (
+                <WorldSceneEditor
+                  key={scene.slug}
+                  scene={scene}
+                  edit={worldMeta.edits?.[scene.slug] ?? {}}
+                  index={index}
+                  total={worldResolved.length}
+                  uploading={uploading === `world-${scene.slug}`}
+                  storageConfigured={storageConfigured}
+                  onMove={(dir) => moveWorld(scene.slug, dir)}
+                  onToggleHidden={() => toggleWorldHidden(scene.slug)}
+                  onEdit={(patch) => editWorld(scene.slug, patch)}
+                  onReset={() => resetWorldEdit(scene.slug)}
+                  onUploadImage={(file) => void uploadWorldImage(scene.slug, file)}
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
 
       <div className={`fixed inset-x-0 bottom-0 z-30 border-t border-line-strong bg-surface/90 p-3 backdrop-blur-xl transition-transform ${dirty ? 'translate-y-0' : 'translate-y-full'}`} aria-hidden={!dirty}>
@@ -937,5 +1118,118 @@ export default function AdminPage() {
         />
       ) : null}
     </main>
+  );
+}
+
+/** One section 06 scene: thumbnail, visibility/order, and the full edit
+ *  form (texts ID/EN, chips, accent, replacement image). Controlled via
+ *  props like the editors in editors.tsx; kept here so this feature stays
+ *  within its upload file budget. */
+function WorldSceneEditor({ scene, edit, index, total, uploading, storageConfigured, onMove, onToggleHidden, onEdit, onReset, onUploadImage }: {
+  scene: ResolvedWorldScene;
+  edit: WorldSceneEdit;
+  index: number;
+  total: number;
+  uploading: boolean;
+  storageConfigured: boolean;
+  onMove: (dir: 1 | -1) => void;
+  onToggleHidden: () => void;
+  onEdit: (patch: WorldSceneEdit) => void;
+  onReset: () => void;
+  onUploadImage: (file: File) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Chip inputs keep their raw text locally so typing commas/spaces is not
+  // fought by the parsed array; empty text = back to the default chips.
+  const [tagsIdText, setTagsIdText] = useState(() => edit.tagsId?.join(', ') ?? '');
+  const [tagsEnText, setTagsEnText] = useState(() => edit.tagsEn?.join(', ') ?? '');
+  const base = WORLD_SCENES.find((item) => item.slug === scene.slug);
+  const moveBtn = `grid h-11 w-11 place-items-center rounded-full border border-line-strong text-cotton transition-colors hover:border-cyan disabled:opacity-35 ${focusRing}`;
+  const parseTags = (text: string) => text.split(',').map((item) => item.trim()).filter(Boolean).slice(0, 8);
+  return (
+    <article className={`overflow-hidden rounded-[1.5rem] border border-line-strong bg-surface-container/75 ${scene.hidden ? 'opacity-60' : ''}`}>
+      <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
+        {/* eslint-disable-next-line @next/next/no-img-element -- catalogue / uploaded scene image */}
+        <img src={scene.img} alt={`Gambar scene ${scene.title.id}`} className="h-16 w-24 shrink-0 rounded-xl border-2 object-cover" style={{ borderColor: scene.accent }} loading="lazy" />
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-[10px] font-bold tracking-[.18em]" style={{ color: scene.accent }}>
+            {String(index + 1).padStart(2, '0')} · {scene.short.id}
+            {scene.hidden ? <span className="ml-2 rounded bg-pink px-1.5 py-0.5 text-ink">TERSEMBUNYI</span> : null}
+            {scene.edited ? <span className="ml-2 rounded bg-yellow px-1.5 py-0.5 text-ink">DIEDIT</span> : null}
+          </p>
+          <h3 className="mt-1 truncate font-display text-lg font-black text-cotton">{scene.title.id}</h3>
+          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-on-surface-variant">{scene.body.id}</p>
+          <p className="mt-2 flex flex-wrap gap-1.5">
+            {scene.tags.map((tag, i) => (
+              <span key={`${tag.id}-${i}`} className="rounded-full border border-line-strong px-2.5 py-1 text-[11px] font-bold text-on-surface-variant">{tag.id}</span>
+            ))}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button type="button" onClick={() => onMove(-1)} disabled={index === 0} aria-label={`Naikkan urutan scene ${scene.short.id}`} className={moveBtn}>↑</button>
+          <button type="button" onClick={() => onMove(1)} disabled={index === total - 1} aria-label={`Turunkan urutan scene ${scene.short.id}`} className={moveBtn}>↓</button>
+          <button type="button" onClick={onToggleHidden} aria-pressed={scene.hidden} className={`min-h-11 rounded-full border px-4 py-2.5 text-xs font-black ${scene.hidden ? 'border-lime/60 text-lime hover:bg-lime/10' : 'border-pink/50 text-pink hover:bg-pink/10'} ${focusRing}`}>
+            {scene.hidden ? 'Tampilkan' : 'Sembunyikan'}
+          </button>
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={`min-h-11 rounded-full border border-line-strong bg-surface px-4 py-2.5 text-xs font-black text-cotton hover:border-cyan ${focusRing}`}>
+            {open ? 'Tutup edit' : 'Edit scene'}
+          </button>
+        </div>
+      </div>
+      {open && base ? (
+        <div className="border-t border-line-strong bg-surface/55 p-4 sm:p-5">
+          <p className="mb-4 text-xs text-on-surface-variant">Kosongkan field untuk kembali ke bawaan katalog (placeholder abu-abu).</p>
+          <div className="mb-5 flex flex-wrap items-center gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element -- scene image preview */}
+            <img src={scene.img} alt={`Preview gambar scene ${scene.title.id}`} className="h-24 w-36 rounded-xl border-2 border-ink object-cover" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-cotton">{edit.image ? 'Gambar hasil upload' : 'Gambar bawaan'}</p>
+              <p className="mt-1 max-w-md truncate font-mono text-[11px] text-on-surface-variant/70">{scene.img}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <label className={`inline-flex min-h-11 cursor-pointer items-center rounded-full bg-cyan px-4 py-2.5 text-xs font-black text-ink ${!storageConfigured || uploading ? 'pointer-events-none opacity-50' : ''}`}>
+                  {uploading ? 'Mengunggah…' : 'Ganti gambar'}
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" disabled={!storageConfigured || uploading} onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) onUploadImage(file); event.currentTarget.value = ''; }} className="sr-only" />
+                </label>
+                {edit.image ? (
+                  <button type="button" onClick={() => onEdit({ image: '' })} className={`min-h-11 rounded-full border border-yellow/50 px-4 py-2.5 text-xs font-black text-yellow hover:bg-yellow/10 ${focusRing}`}>
+                    Kembali ke gambar bawaan
+                  </button>
+                ) : null}
+              </div>
+              <p className="mt-2 text-xs text-on-surface-variant/70">JPG, PNG, WebP, AVIF, GIF, maksimal 8 MB. File lama tidak dihapus dari storage.</p>
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ProfileField label="Judul scene (ID)" value={edit.titleId ?? ''} onChange={(titleId) => onEdit({ titleId })} placeholder={base.title.id} />
+            <ProfileField label="Scene title (EN)" value={edit.titleEn ?? ''} onChange={(titleEn) => onEdit({ titleEn })} placeholder={base.title.en} />
+            <ProfileArea label="Deskripsi (ID)" value={edit.bodyId ?? ''} onChange={(bodyId) => onEdit({ bodyId })} rows={3} />
+            <ProfileArea label="Description (EN)" value={edit.bodyEn ?? ''} onChange={(bodyEn) => onEdit({ bodyEn })} rows={3} />
+            <ProfileField label="Eyebrow (ID)" value={edit.eyebrowId ?? ''} onChange={(eyebrowId) => onEdit({ eyebrowId })} placeholder={base.eyebrow.id} />
+            <ProfileField label="Eyebrow (EN)" value={edit.eyebrowEn ?? ''} onChange={(eyebrowEn) => onEdit({ eyebrowEn })} placeholder={base.eyebrow.en} />
+            <ProfileField label="Label langkah (ID)" value={edit.shortId ?? ''} onChange={(shortId) => onEdit({ shortId })} placeholder={base.short.id} />
+            <ProfileField label="Step label (EN)" value={edit.shortEn ?? ''} onChange={(shortEn) => onEdit({ shortEn })} placeholder={base.short.en} />
+            <ProfileField label="Chip (ID) — pisahkan dengan koma" value={tagsIdText} onChange={(text) => { setTagsIdText(text); onEdit({ tagsId: parseTags(text) }); }} placeholder={base.tags.map((t) => t.id).join(', ')} />
+            <ProfileField label="Chips (EN) — comma separated" value={tagsEnText} onChange={(text) => { setTagsEnText(text); onEdit({ tagsEn: parseTags(text) }); }} placeholder={base.tags.map((t) => t.en).join(', ')} />
+            <label className="block">
+              <span className="mb-2 block text-xs font-bold text-on-surface-variant">Warna aksen scene</span>
+              <span className="flex min-h-11 items-center gap-3 rounded-xl border border-line-strong bg-surface-container px-4 py-2">
+                <input type="color" value={scene.accent} onChange={(event) => onEdit({ accent: event.target.value })} aria-label={`Warna aksen scene ${scene.short.id}`} className="h-8 w-12 shrink-0 cursor-pointer rounded border border-line-strong bg-transparent" />
+                <span className="font-mono text-xs text-cotton">{scene.accent}</span>
+                {edit.accent ? (
+                  <button type="button" onClick={() => onEdit({ accent: '' })} className={`ml-auto min-h-11 rounded-full border border-yellow/50 px-3 py-2 text-xs font-black text-yellow hover:bg-yellow/10 ${focusRing}`}>Reset warna</button>
+                ) : null}
+              </span>
+            </label>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-on-surface-variant/70">Bawaan ID: {base.body.id}</p>
+          <p className="mt-1 text-xs leading-relaxed text-on-surface-variant/70">Bawaan EN: {base.body.en}</p>
+          {scene.edited ? (
+            <button type="button" onClick={() => { setTagsIdText(''); setTagsEnText(''); onReset(); }} className={`mt-4 min-h-11 rounded-full border border-yellow/50 px-4 py-2.5 text-xs font-black text-yellow hover:bg-yellow/10 ${focusRing}`}>
+              Reset scene ke bawaan
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </article>
   );
 }
