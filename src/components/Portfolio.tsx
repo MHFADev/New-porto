@@ -4246,9 +4246,23 @@ const RAIL: { id: string; label: string; key: UiKey | null }[] = [
   { id: 'contact', label: 'Contact', key: 'nav.contact' },
 ];
 
-/** Persistent wayfinding: the top navbar hides while scrolling down, so this keeps "where am I" visible. */
-function SectionRail({ i18n }: { i18n: I18n }) {
+/**
+ * Persistent wayfinding as a curved option wheel on the right edge (own
+ * implementation): labels arc around the active section, page scroll spins
+ * the wheel, click jumps, mouse/pen drag picks a section on release. A mini
+ * lanyard hangs above the wheel and gets a small swing impulse whenever the
+ * active section changes. No wheel-event hijacking: page scroll stays native.
+ */
+function SectionRail({ i18n, profile, reduced }: { i18n: I18n; profile: Profile; reduced: boolean }) {
   const [active, setActive] = useState('top');
+  const activeIndex = Math.max(0, RAIL.findIndex((item) => item.id === active));
+  const [pos, setPos] = useState(0);
+  const posRef = useRef(0);
+  const dragRef = useRef<{ y: number; startPos: number; moved: boolean; pointerId: number } | null>(null);
+  const suppressClickRef = useRef(0);
+  const miniRef = useRef<HTMLAnchorElement>(null);
+  const swingRef = useRef({ angle: 0, vel: 0 });
+  const prevActiveRef = useRef(activeIndex);
 
   useEffect(() => {
     const io = new IntersectionObserver(
@@ -4266,14 +4280,165 @@ function SectionRail({ i18n }: { i18n: I18n }) {
     return () => io.disconnect();
   }, []);
 
+  // Ease the wheel position toward the active section (drag overrides it).
+  useEffect(() => {
+    if (reduced) return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+      last = now;
+      if (!dragRef.current) {
+        const diff = activeIndex - posRef.current;
+        if (Math.abs(diff) > 0.001) {
+          posRef.current += diff * (1 - Math.exp(-dt * 7));
+          setPos(posRef.current);
+        }
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [activeIndex, reduced]);
+
+  // Mini lanyard pendulum: gentle breeze + impulse on section change.
+  useEffect(() => {
+    const delta = activeIndex - prevActiveRef.current;
+    prevActiveRef.current = activeIndex;
+    if (delta !== 0 && !reduced) swingRef.current.vel += clampTo(delta, -2, 2) * 1.15;
+  }, [activeIndex, reduced]);
+
+  useEffect(() => {
+    const el = miniRef.current;
+    if (!el) return;
+    if (reduced) {
+      el.style.transform = 'rotate(0deg)';
+      return;
+    }
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+      last = now;
+      const s = swingRef.current;
+      const breeze = Math.sin(now / 2100) * 0.55;
+      s.vel += (-26 * s.angle - 1.6 * s.vel + breeze) * dt;
+      s.angle += s.vel * dt;
+      el.style.transform = `rotate(${s.angle.toFixed(3)}deg)`;
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [reduced]);
+
+  const goTo = (index: number) => {
+    const item = RAIL[clampTo(Math.round(index), 0, RAIL.length - 1)];
+    const el = document.getElementById(item.id);
+    if (!el) return;
+    // Fine pointers: route through the link so SmoothScroll's anchor handler
+    // owns the glide instead of fighting a second smooth scroll.
+    if (!reduced && window.matchMedia('(pointer: fine)').matches) {
+      document.querySelector<HTMLAnchorElement>(`.section-wheel a[href="#${item.id}"]`)?.click();
+    } else {
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    }
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'touch') return; // touch keeps native page scroll; taps still work
+    dragRef.current = { y: event.clientY, startPos: posRef.current, moved: false, pointerId: event.pointerId };
+  };
+
+  // Drag tracking on window: labels move under the pointer while the wheel
+  // spins, so element-level move/up handlers would lose the gesture.
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const dy = event.clientY - drag.y;
+      if (Math.abs(dy) > 6) drag.moved = true;
+      if (drag.moved) {
+        posRef.current = clampTo(drag.startPos - dy / 44, 0, RAIL.length - 1);
+        setPos(posRef.current);
+      }
+    };
+    const onUp = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      dragRef.current = null;
+      if (drag.moved) {
+        suppressClickRef.current = Date.now();
+        goTo(posRef.current);
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    // goTo only depends on `reduced`, which is the dep that matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reduced]);
+
   return (
-    <nav aria-label="Page sections" className="section-rail hidden xl:flex">
-      {RAIL.map((item) => (
-        <a key={item.id} href={`#${item.id}`} aria-current={active === item.id ? 'location' : undefined} className="rail-link">
-          <span className="rail-label">{item.key ? i18n.tx(item.key) : item.label}</span>
-          <span className="rail-dot" aria-hidden="true" />
-        </a>
-      ))}
+    <nav
+      aria-label={i18n.lang === 'id' ? 'Bagian halaman' : 'Page sections'}
+      className="section-wheel"
+      data-testid="section-wheel"
+      onPointerDown={onPointerDown}
+    >
+      <a
+        ref={miniRef}
+        href="#about"
+        draggable={false}
+        className="wheel-mini-lanyard"
+        data-testid="wheel-mini-lanyard"
+        aria-label={i18n.lang === 'id' ? 'Kartu ID Hilmi — ke bagian Tentang' : 'Hilmi ID card — go to About'}
+        onClick={(event) => {
+          if (Date.now() - suppressClickRef.current < 250) event.preventDefault();
+        }}
+      >
+        <span className="wheel-mini-strap" aria-hidden="true"><span>H.</span></span>
+        <span className="wheel-mini-clip" aria-hidden="true" />
+        <span className="wheel-mini-card" aria-hidden="true">
+          {profile.lanyardPhoto ? (
+            // eslint-disable-next-line @next/next/no-img-element -- admin-served photo, same as the big lanyard card
+            <img src={profile.lanyardPhoto} alt="" draggable={false} />
+          ) : (
+            <span className="wheel-mini-placeholder">H.</span>
+          )}
+          <span className="wheel-mini-name">Hilmi</span>
+        </span>
+      </a>
+      {RAIL.map((item, i) => {
+        const d = i - (reduced ? activeIndex : pos);
+        const ad = Math.abs(d);
+        const label = item.key ? i18n.tx(item.key) : item.label;
+        return (
+          <a
+            key={item.id}
+            href={`#${item.id}`}
+            draggable={false}
+            aria-current={active === item.id ? 'location' : undefined}
+            className="wheel-link"
+            data-active={active === item.id ? 'true' : undefined}
+            style={{
+              transform: `translate(${-34 + Math.min(34, Math.pow(ad, 1.55) * 13)}px, calc(-50% + ${d * 44}px)) rotate(${d * 11}deg) scale(${1 - Math.min(0.24, ad * 0.07)})`,
+              opacity: Math.max(0.22, 1 - ad * 0.27),
+              filter: ad > 0.6 ? `blur(${Math.min(2.2, (ad - 0.6) * 1.1)}px)` : undefined,
+              zIndex: 10 - Math.round(ad),
+            }}
+            onClick={(event) => {
+              if (Date.now() - suppressClickRef.current < 250) event.preventDefault();
+            }}
+          >
+            {label}
+          </a>
+        );
+      })}
     </nav>
   );
 }
@@ -4402,7 +4567,7 @@ export default function Portfolio() {
       <SmoothScroll />
       <ScrollMomentum />
       <ScrollChrome />
-      <SectionRail i18n={i18n} />
+      <SectionRail i18n={i18n} profile={profile} reduced={reduced} />
       <Navbar theme={theme} onToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} i18n={i18n} />
 
       <main className="relative z-10">
