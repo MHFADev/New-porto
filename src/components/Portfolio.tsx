@@ -1715,9 +1715,10 @@ type CoreTechIcon = { slug: string; label: string; url: string; hex?: string; ca
    Bits Pro's Expanding Grid but implemented here from scratch (no Pro
    registry/license, no dependency): a field of small logo tiles from the
    admin core tech stack (/api/techstack, same data the old logo strip
-   used — this replaces that strip). A soft "lens" follows the pointer
-   with lag, magnifying and colourising tiles near its centre while the
-   rest stay monochrome and dim; left alone the lens drifts on its own.
+   used — this replaces that strip). A soft "lens" trails the pointer
+   with a long, smooth lag, magnifying and colourising tiles in place
+   near its centre (tiles never shift sideways) while the rest stay
+   monochrome and dim; left alone the lens drifts on its own.
    Clicking a tile opens it large in the centre with a caption. */
 function TechStack({ i18n }: { i18n: I18n }) {
   const [icons, setIcons] = useState<CoreTechIcon[] | null>(null);
@@ -1726,7 +1727,20 @@ function TechStack({ i18n }: { i18n: I18n }) {
   const [focusIdx, setFocusIdx] = useState(0);
   const gridRef = useRef<HTMLDivElement>(null);
   const tileRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const lensRef = useRef({ x: 5.5, y: 2, tx: 5.5, ty: 2, pointer: false, lastPointer: 0 });
+  const lensRef = useRef({
+    x: 5.5,
+    y: 2,
+    tx: 5.5,
+    ty: 2,
+    pointer: false,
+    lastPointer: 0,
+    // Where autoplay drift resumes from, so leaving hover never snaps
+    // the target across the field: the drift target blends in from the
+    // last pointer position over ~1.2s.
+    driftFromX: 5.5,
+    driftFromY: 2,
+    driftBlend: 0,
+  });
   const reduced = useReducedMotion();
   const [near, setNear] = useState(false);
 
@@ -1788,13 +1802,23 @@ function TechStack({ i18n }: { i18n: I18n }) {
       last = now;
       const lens = lensRef.current;
       if (!lens.pointer && !reduced) {
-        // Autoplay drift: a slow Lissajous wander around the field.
+        // Autoplay drift: a slow Lissajous wander around the field,
+        // blended in from wherever the pointer left the lens so the
+        // hand-off eases instead of snapping to the drift path.
         const t = (now - started) / 1000;
-        lens.tx = cols / 2 - 0.5 + Math.sin(t * 0.35) * (cols / 2 - 1.6);
-        lens.ty = rows / 2 - 0.5 + Math.sin(t * 0.53 + 1.3) * (rows / 2 - 1.1);
+        const driftX = cols / 2 - 0.5 + Math.sin(t * 0.3) * (cols / 2 - 1.6);
+        const driftY = rows / 2 - 0.5 + Math.sin(t * 0.45 + 1.3) * (rows / 2 - 1.1);
+        lens.driftBlend = Math.min(1, lens.driftBlend + dt / 1200);
+        const b = lens.driftBlend;
+        const ease = b * b * (3 - 2 * b);
+        lens.tx = lens.driftFromX + (driftX - lens.driftFromX) * ease;
+        lens.ty = lens.driftFromY + (driftY - lens.driftFromY) * ease;
       }
-      // ~0.45s lag behind the target, frame-rate independent.
-      const k = reduced ? 1 : 1 - Math.exp(-dt / 150);
+      // Long, smooth follow: exponential smoothing with a ~340ms time
+      // constant, so the lens takes ~1s to settle onto the pointer
+      // (95% of the way) with no overshoot or jitter, frame-rate
+      // independent.
+      const k = reduced ? 1 : 1 - Math.exp(-dt / 340);
       lens.x += (lens.tx - lens.x) * k;
       lens.y += (lens.ty - lens.y) * k;
       for (let i = 0; i < tileCount; i++) {
@@ -1807,9 +1831,9 @@ function TechStack({ i18n }: { i18n: I18n }) {
         const d2 = dx * dx + dy * dy;
         const influence = Math.exp(-d2 / 2.6);
         const scale = 0.58 + influence * 0.62;
-        const spread = influence * 14;
-        const dist = Math.sqrt(d2) || 1;
-        el.style.transform = `translate(${(dx / dist) * spread}px, ${(dy / dist) * spread}px) scale(${scale.toFixed(3)})`;
+        // Magnify in place only: no sideways displacement, the tile
+        // centre never moves — scale and colour do all the work.
+        el.style.transform = `scale(${scale.toFixed(3)})`;
         el.style.opacity = (0.5 + influence * 0.5).toFixed(3);
         const img = el.firstElementChild as HTMLElement | null;
         if (img) img.style.filter = `grayscale(${(1 - influence).toFixed(3)})`;
@@ -1869,7 +1893,11 @@ function TechStack({ i18n }: { i18n: I18n }) {
         onPointerMove={pointLens}
         onPointerDown={pointLens}
         onPointerLeave={() => {
-          lensRef.current.pointer = false;
+          const lens = lensRef.current;
+          lens.pointer = false;
+          lens.driftFromX = lens.tx;
+          lens.driftFromY = lens.ty;
+          lens.driftBlend = 0;
         }}
         onKeyDown={onKeyDown}
       >
