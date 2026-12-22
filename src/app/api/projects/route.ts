@@ -1,4 +1,4 @@
-import { githubFetch, imageRepoConfig, projectPath, readMeta } from '@/lib/images';
+import { githubFetch, imageRepoConfig, projectPath, readMeta, sortBySavedOrder } from '@/lib/images';
 import { publicTechIcon, techIcon } from '@/lib/tech';
 
 const IMAGE_EXT = /\.(jpe?g|png|webp|avif|gif)$/i;
@@ -25,7 +25,7 @@ export async function GET() {
     }
     const items = (await res.json()) as { name: string; type: string }[];
     const meta = await readMeta();
-    const projects = items
+    const projects = sortBySavedOrder(items, meta.projectOrder)
       .filter((f) => f.type === 'file' && IMAGE_EXT.test(f.name))
       .map((f) => ({
         name: f.name,
