@@ -275,7 +275,10 @@ body {
 @keyframes sticker-bob { 0%, 100% { translate: var(--dx, 0px) var(--dy, 0px); } 50% { translate: var(--dx, 0px) calc(var(--dy, 0px) - .7rem); } }
 @keyframes pin-pulse { 50% { scale: .65; } }
 
-.world-section { height: 520vh; background: var(--color-surface-dim); }
+/* Section 06 concave carousel: pinned stage, scene cards curve around the
+   viewer. WorldScroll writes transform/filter/opacity per frame; intro and
+   finale are overlays riding the same shared position. */
+.world-section { height: calc(100svh + var(--world-stages, 5) * 60svh); background: var(--color-surface-dim); }
 .world-grid {
   opacity: .55;
   background-image: url("/grid-wavy.svg");
@@ -287,75 +290,107 @@ body {
 .world-grid::after {
   content: "";
   position: absolute;
-  inset: 13% -6%;
-  border: 3px dashed color-mix(in srgb, var(--color-cyan) 35%, transparent);
+  inset: 16% -6%;
+  border: 3px dashed color-mix(in srgb, var(--color-cyan) 32%, transparent);
   border-radius: 50%;
-  transform: rotate(-4deg);
+  transform: rotate(-3deg);
 }
-.world-track { height: min(71vh, 48rem); }
+.world-glow {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: min(90vw, 62rem);
+  aspect-ratio: 1.6;
+  translate: -50% -50%;
+  border-radius: 50%;
+  opacity: .5;
+  pointer-events: none;
+  transition: background .6s ease;
+}
 .world-kicker { display: inline-flex; width: max-content; padding: .55rem .8rem; border: 2px solid var(--color-ink); border-radius: 999px; background: var(--color-yellow); color: var(--color-ink); box-shadow: 4px 5px 0 var(--color-ink); font: 900 .68rem/1 var(--font-jet); letter-spacing: .14em; transform: rotate(-2deg); }
 .world-card {
-  position: relative;
-  align-self: center;
-  height: min(68vh, 44rem);
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: min(74vw, 44rem);
+  height: min(60svh, 35rem);
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
   border: 4px solid var(--color-ink);
   border-radius: 2rem;
   background: var(--color-surface-container);
-  box-shadow: 12px 14px 0 var(--color-ink), 0 26px 75px color-mix(in srgb, var(--scene-accent) 14%, transparent);
+  box-shadow: 12px 14px 0 var(--color-ink), 0 26px 75px color-mix(in srgb, var(--scene-accent) 16%, transparent);
+  will-change: transform, filter, opacity;
+  backface-visibility: hidden;
 }
-.world-card-1 { transform: rotate(-1.2deg) translateY(1rem); }
-.world-card-2 { transform: rotate(1.1deg) translateY(-1.1rem); }
-.world-card-3 { transform: rotate(-.7deg) translateY(.4rem); }
-.world-card-4 { transform: rotate(1.2deg) translateY(-.7rem); }
 .world-card::before { content: ""; position: absolute; inset: 0 0 auto; height: .75rem; background: var(--scene-accent); z-index: 4; border-bottom: 3px solid var(--color-ink); }
 .world-card-image { position: relative; min-height: 0; overflow: hidden; background: var(--color-surface-container-high); }
-.world-card-image::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, color-mix(in srgb, var(--color-ink) 55%, transparent), transparent 45%); pointer-events: none; }
-.world-card-image img { filter: saturate(.86) contrast(1.05); transition: transform 1s cubic-bezier(.2,.7,.2,1), filter .5s ease; }
-.world-card:hover .world-card-image img { transform: scale(1.045); filter: saturate(1.08) contrast(1.02); }
-.world-card-number { position: absolute; z-index: 2; right: 1rem; bottom: -.18em; color: #fff; opacity: .8; font: 900 clamp(4rem, 9vw, 8rem)/.75 var(--font-space); letter-spacing: -.08em; text-shadow: 4px 5px 0 var(--color-ink); }
-.world-card-copy { position: relative; padding: 1.35rem 1.5rem 1.55rem; border-top: 3px solid var(--color-ink); }
-.world-card-copy::after { content: ""; position: absolute; width: 2.8rem; height: 2.8rem; right: 1.2rem; top: -1.4rem; border: 3px solid var(--color-ink); background: var(--scene-accent); transform: rotate(45deg); }
+.world-card-image::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, color-mix(in srgb, var(--color-ink) 45%, transparent), transparent 45%); pointer-events: none; }
+.world-card-image img { filter: saturate(.9) contrast(1.05); }
+.world-card-number { position: absolute; z-index: 2; right: 1rem; bottom: -.18em; color: #fff; opacity: .8; font: 900 clamp(3.4rem, 8vw, 6.5rem)/.75 var(--font-space); letter-spacing: -.08em; text-shadow: 4px 5px 0 var(--color-ink); }
+.world-card-copy { position: relative; padding: 1.15rem 1.4rem 1.35rem; border-top: 3px solid var(--color-ink); will-change: opacity, translate; }
+.world-card-copy::after { content: ""; position: absolute; width: 2.4rem; height: 2.4rem; right: 1.2rem; top: -1.2rem; border: 3px solid var(--color-ink); background: var(--scene-accent); transform: rotate(45deg); }
+.world-card-body { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .world-tag { padding: .4rem .65rem; border: 1px solid var(--color-line-strong); border-radius: 999px; color: var(--color-on-surface-variant); font: 700 .68rem/1 var(--font-jet); }
-/* Scroll-driven depth: WorldScroll writes scale / opacity / translate straight onto these elements each frame. */
-.world-card { will-change: scale; }
 .world-dim { position: absolute; inset: 0; z-index: 1; background: var(--color-surface-dim); opacity: 0; pointer-events: none; will-change: opacity; }
-.world-parallax { position: absolute; top: 0; bottom: 0; left: -9%; right: -9%; will-change: translate; }
+.world-parallax { position: absolute; top: 0; bottom: 0; left: -10%; right: -10%; will-change: translate; }
+.world-intro {
+  position: absolute;
+  z-index: 25;
+  left: 7vw;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(36rem, 42vw);
+  will-change: opacity, translate;
+}
+.world-finale {
+  position: absolute;
+  z-index: 25;
+  right: 7vw;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(32rem, 42vw);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  will-change: opacity, translate;
+}
 .world-progress { background: var(--world-accent, var(--color-yellow)); transition: background-color .4s ease; }
 
-.world-steps { position: absolute; z-index: 20; left: 7vw; bottom: 2.75rem; display: flex; gap: .5rem; }
-.world-step { display: inline-flex; align-items: center; height: 2.1rem; padding: 0 .75rem; border: 2px solid var(--color-line-strong); border-radius: 999px; background: var(--color-surface-container); color: var(--color-on-surface-variant); cursor: pointer; transition: background-color .35s ease, border-color .35s ease, color .35s ease, box-shadow .35s ease, transform .25s ease; }
+.world-steps { position: absolute; z-index: 30; left: 7vw; bottom: 2.6rem; display: flex; gap: .5rem; max-width: 62vw; flex-wrap: wrap; }
+.world-step { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 .8rem; border: 2px solid var(--color-line-strong); border-radius: 999px; background: var(--color-surface-container); color: var(--color-on-surface-variant); cursor: pointer; transition: background-color .35s ease, border-color .35s ease, color .35s ease, box-shadow .35s ease, transform .25s ease; }
 .world-step-count { font: 800 .68rem/1 var(--font-jet); letter-spacing: .08em; }
 .world-step-name { max-width: 0; margin-left: 0; overflow: hidden; opacity: 0; white-space: nowrap; font: 800 .78rem/1 var(--font-space); transition: max-width .45s cubic-bezier(.2,.8,.2,1), margin-left .45s cubic-bezier(.2,.8,.2,1), opacity .3s ease; }
 .world-step:hover { border-color: var(--scene-accent); color: var(--color-cotton); transform: translateY(-2px); }
 .world-step[aria-current="step"] { border-color: var(--color-ink); background: var(--scene-accent); color: var(--color-ink); box-shadow: 3px 4px 0 var(--color-ink); }
 .world-step[aria-current="step"] .world-step-name { max-width: 12rem; margin-left: .55rem; opacity: 1; }
+.world-nav-btns { position: absolute; z-index: 30; right: 7vw; bottom: 2.6rem; display: flex; gap: .5rem; }
+.world-nav-btn { width: 2.75rem; height: 2.75rem; border-radius: 999px; border: 2px solid var(--color-ink); background: var(--color-surface-container); color: var(--color-cotton); font: 900 1.05rem/1 var(--font-space); cursor: pointer; box-shadow: 3px 4px 0 var(--color-ink); transition: transform .2s ease, background-color .3s ease; }
+.world-nav-btn:hover { transform: translateY(-2px); background: var(--world-accent, var(--color-yellow)); color: var(--color-ink); }
+.world-nav-btn:active { transform: translate(2px, 3px); box-shadow: 1px 1px 0 var(--color-ink); }
 
 .finale-face { display: flex; align-items: center; justify-content: center; gap: .65rem; width: 8.5rem; height: 8.5rem; border: 4px solid var(--color-ink); border-radius: 50%; background: var(--color-lime); color: var(--color-ink); box-shadow: 10px 12px 0 var(--color-ink); font: 900 2rem/1 var(--font-space); transform: rotate(5deg); }
 
 @media (max-width: 899px) {
-  .world-section { height: auto; padding: 7rem 0 4rem; }
-  .world-sticky { position: relative; top: auto; height: auto; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 2rem 0; }
-  .world-sticky::-webkit-scrollbar { display: none; }
-  .world-track { height: min(70vh, 40rem); transform: none !important; }
-  .world-track > article { scroll-snap-align: center; }
-  .world-card { height: min(65vh, 38rem); }
-  .world-intro { padding-left: 1rem; }
-  .world-parallax { left: 0; right: 0; }
-  .world-steps, .world-progress-wrap { display: none; }
+  .world-section { height: calc(100svh + var(--world-stages, 5) * 54svh); }
+  .world-card { top: 57%; width: min(80vw, 30rem); height: min(54svh, 32rem); }
+  .world-intro { left: 5vw; right: 5vw; top: 13%; transform: none; width: auto; }
+  .world-intro h2 { font-size: clamp(2.4rem, 11vw, 3.4rem); }
+  .world-intro p { margin-top: 1rem; font-size: .95rem; max-width: 22rem; }
+  .world-finale { left: 5vw; right: 5vw; top: 16%; transform: none; width: auto; }
+  .finale-face { width: 5.5rem; height: 5.5rem; font-size: 1.4rem; }
+  .world-steps { left: 5vw; bottom: 2.4rem; max-width: 56vw; }
+  .world-step { min-height: 2.75rem; padding: 0 .65rem; }
+  .world-nav-btns { right: 5vw; bottom: 2.4rem; }
+  .world-card-copy { padding: 1rem 1.1rem 1.15rem; }
+  .world-card-body { -webkit-line-clamp: 2; }
 }
 
-/* Reduced motion on wide screens: same native horizontal scroller, so every scene stays reachable. */
-.world-section[data-static="true"] { height: auto; padding: 7rem 0 4rem; }
-.world-section[data-static="true"] .world-sticky { position: relative; top: auto; height: auto; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: thin; padding: 2rem 0; }
-.world-section[data-static="true"] .world-track { height: min(70vh, 40rem); transform: none !important; }
-.world-section[data-static="true"] .world-track > article { scroll-snap-align: center; }
-.world-section[data-static="true"] .world-card { height: min(65vh, 38rem); }
-.world-section[data-static="true"] .world-parallax { left: 0; right: 0; }
-.world-section[data-static="true"] .world-steps,
-.world-section[data-static="true"] .world-progress-wrap { display: none; }
+/* Reduced motion: no pin-scrub; the stage is one viewport tall and the
+   carousel moves only via drag, buttons, steps and arrow keys. */
+.world-section[data-static="true"] { height: auto; }
+.world-section[data-static="true"] .world-sticky { position: relative; top: auto; height: 100svh; min-height: 38rem; }
 
 @media (max-width: 640px) {
   .globe-scene { width: min(29rem, 104vw); margin-left: -2%; }
