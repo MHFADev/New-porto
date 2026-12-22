@@ -120,6 +120,161 @@ function useNearViewport(ref: RefObject<Element | null>, margin = '40% 0px') {
   return near;
 }
 
+/**
+ * Springy cursor trail shown only while the loader is on screen (own implementation of the
+ * smooth-cursor idea: a spring chain that tapers, thins over interactive elements, squashes
+ * while pressed, and glows at the head). Fine pointers only; unmounts with the loader.
+ */
+function LoaderCursorTrail() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Mount after hydration so reduced-motion users never get the canvas in the DOM at all.
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
+
+  useEffect(() => {
+    if (!mounted) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--color-active').trim() || '#c6ff33';
+    const hex = accent.replace('#', '');
+    const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0);
+    const rgba = (a: number) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+
+    const POINTS = 48;
+    const points = Array.from({ length: POINTS }, () => ({ x: -100, y: -100, vx: 0, vy: 0 }));
+    const pointer = { x: -100, y: -100, seen: false, down: false, interactive: false };
+    let widthScale = 1;
+    let widthVel = 0;
+    let raf = 0;
+    let running = false;
+    let last = 0;
+
+    const resize = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(canvas.clientWidth * dpr);
+      canvas.height = Math.round(canvas.clientHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const step = (now: number) => {
+      raf = 0;
+      if (document.hidden) { running = false; return; }
+      const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000 || 0.016));
+      last = now;
+
+      // Width eases toward thin-over-interactive / squashed-while-pressed, springing back after.
+      const targetScale = pointer.down ? 0.55 : pointer.interactive ? 0.45 : 1;
+      widthVel += (targetScale - widthScale) * 320 * dt;
+      widthVel *= Math.exp(-16 * dt);
+      widthScale += widthVel * dt;
+
+      // Spring chain: head chases the pointer, each point chases the one before it.
+      for (let s = 0; s < 2; s++) {
+        const h = dt / 2;
+        for (let i = 0; i < POINTS; i++) {
+          const p = points[i];
+          const t = i === 0 ? pointer : points[i - 1];
+          const stiffness = i === 0 ? 420 : 300 - (i / POINTS) * 130;
+          p.vx += (t.x - p.x) * stiffness * h;
+          p.vy += (t.y - p.y) * stiffness * h;
+          const damp = Math.exp(-(i === 0 ? 26 : 20) * h);
+          p.vx *= damp;
+          p.vy *= damp;
+          p.x += p.vx * h;
+          p.y += p.vy * h;
+        }
+      }
+
+      const w = canvas.clientWidth;
+      const hgt = canvas.clientHeight;
+      ctx.clearRect(0, 0, w, hgt);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const maxWidth = 15 * widthScale;
+      // Layered tapered ribbons (glow, body, core) drawn as one filled path each,
+      // so the trail stays continuous instead of beading at segment joints.
+      for (const [mult, alpha] of [[2.4, 0.07], [1, 0.3], [0.42, 0.85]] as const) {
+        const left: [number, number][] = [];
+        const right: [number, number][] = [];
+        for (let i = 0; i < POINTS; i++) {
+          const p = points[i];
+          const q = points[Math.min(POINTS - 1, i + 1)];
+          const o = points[Math.max(0, i - 1)];
+          let dx = o.x - q.x;
+          let dy = o.y - q.y;
+          const len = Math.hypot(dx, dy) || 1;
+          dx /= len; dy /= len;
+          const half = (maxWidth * mult * (1 - i / POINTS)) / 2;
+          left.push([p.x - dy * half, p.y + dx * half]);
+          right.push([p.x + dy * half, p.y - dx * half]);
+        }
+        ctx.fillStyle = rgba(alpha);
+        ctx.beginPath();
+        ctx.moveTo(left[0][0], left[0][1]);
+        for (let i = 1; i < POINTS; i++) ctx.lineTo(left[i][0], left[i][1]);
+        for (let i = POINTS - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Head glow.
+      const head = points[0];
+      const glow = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 34 * widthScale);
+      glow.addColorStop(0, rgba(0.35));
+      glow.addColorStop(1, rgba(0));
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 34 * widthScale, 0, Math.PI * 2);
+      ctx.fill();
+
+      raf = requestAnimationFrame(step);
+    };
+
+    const start = () => {
+      if (running || document.hidden) return;
+      running = true;
+      last = performance.now();
+      raf = requestAnimationFrame(step);
+    };
+
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+      if (!pointer.seen) {
+        pointer.seen = true;
+        for (const p of points) { p.x = event.clientX; p.y = event.clientY; p.vx = 0; p.vy = 0; }
+      }
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      const el = event.target instanceof Element ? event.target : null;
+      pointer.interactive = !!el?.closest('a, button, [role="button"], input, select, textarea, label');
+      start();
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' || event.pointerType === 'pen') pointer.down = true;
+    };
+    const onUp = () => { pointer.down = false; };
+    const onVisibility = () => { if (!document.hidden && pointer.seen) start(); };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerdown', onDown, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [mounted]);
+
+  if (!mounted) return null;
+  return <canvas ref={canvasRef} aria-hidden="true" data-loader-trail className="pointer-events-none absolute inset-0 z-[5] h-full w-full" />;
+}
+
 function CinematicLoader({ reduced, profile, onComplete, lang }: { reduced: boolean; profile: Profile; onComplete: () => void; lang: string }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const [progress, setProgress] = useState(0);
@@ -209,6 +364,7 @@ function CinematicLoader({ reduced, profile, onComplete, lang }: { reduced: bool
     <div ref={overlayRef} className="cinematic-loader fixed inset-0 z-[100] overflow-hidden bg-surface-dim text-cotton" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-label="Loading portfolio">
       <div className="loader-grid absolute inset-0" aria-hidden="true" />
       <div className="loader-cursor-glow" aria-hidden="true" />
+      {!reduced && <LoaderCursorTrail />}
       <div className="relative z-10 flex h-full flex-col justify-between p-5 sm:p-10">
         <div data-loader-piece className="flex items-center justify-between font-mono text-[10px] font-bold tracking-[.22em] text-on-surface-variant">
           <span>{profile.shortName.toUpperCase()} / PORTFOLIO</span><span>{profile.locationShort.toUpperCase()}</span>
