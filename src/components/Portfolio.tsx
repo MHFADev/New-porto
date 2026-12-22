@@ -2417,13 +2417,14 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
   );
 }
 
-/* Skill cable journey (Hilmi's sketch): one smooth S-curve cable enters
-   the Skills section from above, winds down past six icon nodes, and
-   leaves below. The full cable is always drawn thin and faint; a lime
-   current flows along it with section scroll progress, lighting each
-   node it passes. Clicking a node opens that skill's card (the old
-   Magic Bento content) in a panel beside the cable, over a blurred
-   tech-logo backdrop. */
+/* Skill cable scrollytelling (Hilmi's sketch + clarification): the
+   Skills section pins while a zoomed camera slowly follows the cable
+   head down one smooth S-curve. The cable ahead of the head stays
+   grey; the trail already scrolled past turns lime-to-violet. When
+   the head reaches an icon node, that skill's card (the old Magic
+   Bento content) opens in a panel beside the cable, over a blurred
+   tech-logo backdrop. At the end the camera zooms back out to show
+   the whole coloured route before the pin releases. */
 type BentoCard = {
   key: string;
   label: { id: string; en: string };
@@ -2448,10 +2449,83 @@ const CABLE_NODES = [
    node (measured along the bezier), used to auto-open its card. */
 const CABLE_NODE_AT = [0.128, 0.239, 0.412, 0.521, 0.725, 0.855];
 
-function MagicBento({ i18n }: { i18n: I18n }) {
-  const stageRef = useRef<HTMLDivElement>(null);
-  const glowPathRef = useRef<SVGPathElement>(null);
-  const tipRef = useRef<SVGCircleElement>(null);
+/* Cubic segments of CABLE_PATH, sampled once so the camera can find
+   the cable head (x, y in the 600x1000 world) for any journey
+   fraction without touching the DOM. */
+const CABLE_SEGMENTS: [number, number][][] = [
+  [[330, -70], [330, 30], [258, 66], [208, 118]],
+  [[208, 118], [150, 178], [104, 214], [116, 288]],
+  [[116, 288], [128, 362], [292, 348], [402, 392]],
+  [[402, 392], [492, 428], [512, 472], [490, 542]],
+  [[490, 542], [466, 618], [238, 612], [152, 676]],
+  [[152, 676], [84, 726], [150, 796], [254, 838]],
+  [[254, 838], [336, 871], [332, 940], [332, 1070]],
+];
+const CABLE_POINTS: { x: number; y: number; at: number }[] = (() => {
+  const pts: { x: number; y: number }[] = [];
+  for (const [p0, p1, p2, p3] of CABLE_SEGMENTS) {
+    for (let i = 0; i <= 60; i += 1) {
+      const t = i / 60;
+      const u = 1 - t;
+      pts.push({
+        x: u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0],
+        y: u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1],
+      });
+    }
+  }
+  let total = 0;
+  const withLen = pts.map((pt, i) => {
+    if (i > 0) total += Math.hypot(pt.x - pts[i - 1].x, pt.y - pts[i - 1].y);
+    return { ...pt, len: total };
+  });
+  return withLen.map((pt) => ({ x: pt.x, y: pt.y, at: total ? pt.len / total : 0 }));
+})();
+
+function cablePointAt(frac: number) {
+  const f = clamp01(frac);
+  let lo = 0;
+  let hi = CABLE_POINTS.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (CABLE_POINTS[mid].at < f) lo = mid + 1;
+    else hi = mid;
+  }
+  const b = CABLE_POINTS[lo];
+  const a = CABLE_POINTS[Math.max(0, lo - 1)];
+  const span = b.at - a.at || 1;
+  const t = clamp01((f - a.at) / span);
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+const smoothstep = (n: number) => {
+  const t = clamp01(n);
+  return t * t * (3 - 2 * t);
+};
+
+/* Scroll fraction -> cable fraction. Anchors sit on each icon with a
+   smoothstep between them, so the head slows as it arrives at an
+   icon (a dwell) and eases away again; the last stretch completes
+   the cable while the camera zooms out for the finale. */
+const CABLE_STOPS: [number, number][] = [
+  [0, 0], [0.13, 0.128], [0.27, 0.239], [0.41, 0.412], [0.55, 0.521],
+  [0.69, 0.725], [0.83, 0.855], [0.94, 1], [1, 1],
+];
+function cableJourney(scrollFrac: number) {
+  const f = clamp01(scrollFrac);
+  for (let i = 1; i < CABLE_STOPS.length; i += 1) {
+    const [x1, y1] = CABLE_STOPS[i];
+    if (f <= x1) {
+      const [x0, y0] = CABLE_STOPS[i - 1];
+      return y0 + (y1 - y0) * smoothstep((f - x0) / (x1 - x0 || 1));
+    }
+  }
+  return 1;
+}
+
+function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const reduced = useReducedMotion();
   const [active, setActive] = useState(0);
   const [leaving, setLeaving] = useState<number | null>(null);
@@ -2462,8 +2536,12 @@ function MagicBento({ i18n }: { i18n: I18n }) {
   const [flow, setFlow] = useState(0);
   const activeRef = useRef(0);
   const manualAtRef = useRef<number | null>(null);
-  const shownProgress = reduced ? 1 : flow;
-  const effectiveFlow = reduced ? progress : flow;
+  /* Journey = where the cable head is along the cable. Reduced motion
+     keeps the whole cable coloured and lets plain scroll (or taps)
+     swap the card, with no pin and no camera zoom. */
+  const journey = cableJourney(reduced ? progress : flow);
+  const shownProgress = reduced ? 1 : journey;
+  const effectiveFlow = journey;
 
   const openCard = (next: number) => {
     if (next === activeRef.current) return;
@@ -2573,18 +2651,21 @@ function MagicBento({ i18n }: { i18n: I18n }) {
     },
   ];
 
-  // Scroll progress through the cable stage drives the lime current.
+  // Scroll progress through the pinned track drives the journey:
+  // 0 when the pin catches, 1 when it releases after the finale.
   useEffect(() => {
     let raf = 0;
     let ticking = false;
     const update = () => {
       ticking = false;
-      const el = stageRef.current;
+      const el = trackRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight || 800;
-      const p = clamp01((vh * 0.82 - rect.top) / Math.max(1, rect.height * 0.92));
-      setProgress((prev) => (Math.abs(prev - p) > 0.001 ? p : prev));
+      const p = reduced
+        ? clamp01((vh * 0.82 - rect.top) / Math.max(1, rect.height * 0.92))
+        : clamp01(-rect.top / Math.max(1, rect.height - vh));
+      setProgress((prev) => (Math.abs(prev - p) > 0.0005 ? p : prev));
     };
     const onScroll = () => {
       if (!ticking) { ticking = true; raf = requestAnimationFrame(update); }
@@ -2597,6 +2678,20 @@ function MagicBento({ i18n }: { i18n: I18n }) {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
+  }, [reduced]);
+
+  // Camera viewport size, for zoom/translate maths.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setViewport((prev) =>
+        Math.abs(prev.w - width) > 1 || Math.abs(prev.h - height) > 1 ? { w: width, h: height } : prev,
+      );
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   // Heavy smoothing: the current (and its glowing tail) trails scroll.
@@ -2609,7 +2704,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
       last = now;
       let settled = false;
       setFlow((prev) => {
-        const next = prev + (progress - prev) * (1 - Math.exp(-dt / 320));
+        const next = prev + (progress - prev) * (1 - Math.exp(-dt / 420));
         if (Math.abs(progress - next) < 0.0006) { settled = true; return progress; }
         return next;
       });
@@ -2643,49 +2738,74 @@ function MagicBento({ i18n }: { i18n: I18n }) {
     return () => window.clearTimeout(t);
   }, [leaving, reduced]);
 
-  // Glowing tip rides the head of the current.
-  useEffect(() => {
-    const path = glowPathRef.current;
-    const tip = tipRef.current;
-    if (!path || !tip) return;
-    const len = path.getTotalLength();
-    const pt = path.getPointAtLength(len * shownProgress);
-    tip.setAttribute('cx', String(pt.x));
-    tip.setAttribute('cy', String(pt.y));
-    tip.style.opacity = shownProgress > 0.01 && shownProgress < 0.995 ? '1' : '0';
-  }, [shownProgress]);
+  /* Camera: zoomed in on the cable head, translating slowly after it
+     down the S-curve. It eases in from a wider shot, holds the zoom
+     through the six icons, then zooms back out for the finale so the
+     whole coloured route is visible before the pin releases. */
+  const head = cablePointAt(journey);
+  const vw = viewport.w || 640;
+  const vh = viewport.h || 640;
+  const isDesktopCam = vw >= 560;
+  const baseZoom = isDesktopCam ? 1.42 : 1.14;
+  const startZoom = isDesktopCam ? 1.08 : 0.94;
+  const fitZoom = Math.min(vw / 640, vh / 1060);
+  const finale = reduced ? 0 : smoothstep((flow - 0.86) / 0.12);
+  const zoom = reduced
+    ? vw / 600
+    : (startZoom + (baseZoom - startZoom) * smoothstep(flow / 0.13)) * (1 - finale) + fitZoom * finale;
+  const nextNode = CABLE_NODES[Math.min(CABLE_NODES.length - 1, active + (journey < CABLE_NODE_AT[active] ? 0 : 1))];
+  const focusX = clampTo(head.x + (nextNode.x - head.x) * 0.16, 165, 435);
+  const focusY = clampTo(head.y + (nextNode.y - head.y) * 0.16 + 26, 175, 885);
+  const camX = reduced
+    ? 0
+    : clampTo(
+        vw / 2 - (focusX * (1 - finale) + 300 * finale) * zoom,
+        Math.min(60 * zoom, vw - 650 * zoom),
+        Math.max(60 * zoom, vw - 650 * zoom),
+      );
+  const camY = reduced
+    ? 0
+    : clampTo(
+        vh / 2 - (focusY * (1 - finale) + 500 * finale) * zoom,
+        Math.min(52, vh - 1050 * zoom),
+        Math.max(52, vh - 1050 * zoom),
+      );
+  /* Nodes counter-scale against the camera so icons stay a readable,
+     tappable size at every zoom (and pop back up in the finale). */
+  const nodeScale = reduced ? 1 : clampTo(0.92 / zoom, 0.68, 2.1);
+  const headingShrink = reduced ? 0 : smoothstep(flow / 0.16);
 
   const renderCardBody = (cardData: BentoCard, index: number, entering: boolean) => (
     <>
       <span aria-hidden="true" className={`block h-2.5 border-b-[3px] border-ink ${index % 2 ? 'bg-yellow' : 'bg-pink'}`} />
-      <div className="p-6 sm:p-7">
+      <div className="flex h-full flex-col p-4 sm:p-6 lg:p-7">
         <div className="flex items-start justify-between gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element -- local generated skill icon */}
-          <img src={cardData.img} alt="" draggable={false} style={entering ? { animationDelay: '0.05s' } : undefined} className="skill-card-icon h-24 w-24 scale-110 object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]" />
+          <img src={cardData.img} alt="" draggable={false} style={entering ? { animationDelay: '0.05s' } : undefined} className="skill-card-icon h-14 w-14 scale-110 sm:h-20 sm:w-20 object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]" />
           <span aria-hidden="true" className="font-display text-4xl font-black tracking-[-.08em] text-cotton/10">
             {String(index + 1).padStart(2, '0')}
           </span>
         </div>
-        <p style={entering ? { animationDelay: '0.22s' } : undefined} className="skill-card-rise mt-4 font-mono text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
+        <p style={entering ? { animationDelay: '0.22s' } : undefined} className="skill-card-rise mt-2 font-mono sm:mt-4 text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
           <LocText idText={cardData.label.id} enText={cardData.label.en} lang={i18n.lang} />
         </p>
-        <h3 style={entering ? { animationDelay: '0.34s' } : undefined} className="skill-card-rise mt-2 font-display text-2xl font-black tracking-tight text-cotton">
+        <h3 style={entering ? { animationDelay: '0.34s' } : undefined} className="skill-card-rise mt-1 font-display text-xl sm:mt-2 sm:text-2xl font-black tracking-tight text-cotton">
           <LocText idText={cardData.title.id} enText={cardData.title.en} lang={i18n.lang} />
         </h3>
-        <p style={entering ? { animationDelay: '0.46s' } : undefined} className="skill-card-rise mt-3 text-sm leading-relaxed text-on-surface-variant">
+        <p style={entering ? { animationDelay: '0.46s' } : undefined} className="skill-card-rise mt-2 text-[13px] leading-relaxed sm:mt-3 sm:text-sm text-on-surface-variant">
           <LocText idText={cardData.desc.id} enText={cardData.desc.en} lang={i18n.lang} />
         </p>
         {cardData.items ? (
-          <ul className="mt-5 grid gap-x-5 gap-y-2.5">
+          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:mt-5 sm:gap-y-2.5">
             {cardData.items.map((item, itemIndex) => (
-              <li key={typeof item === 'string' ? item : item.en} style={entering ? { animationDelay: `${0.56 + itemIndex * 0.09}s` } : undefined} className="skill-card-rise flex items-center gap-2.5 text-sm text-on-surface-variant">
+              <li key={typeof item === 'string' ? item : item.en} style={entering ? { animationDelay: `${0.56 + itemIndex * 0.09}s` } : undefined} className="skill-card-rise flex items-center gap-2 text-xs sm:gap-2.5 sm:text-sm text-on-surface-variant">
                 <CheckIcon className="h-4 w-4 shrink-0 text-primary-container" />
                 <span>{typeof item === 'string' ? item : <LocText idText={item.id} enText={item.en} lang={i18n.lang} />}</span>
               </li>
             ))}
           </ul>
         ) : null}
-        <div style={entering ? { animationDelay: '0.78s' } : undefined} className="skill-card-rise mt-6 flex flex-wrap gap-2">
+        <div style={entering ? { animationDelay: '0.78s' } : undefined} className="skill-card-rise mt-3 flex flex-wrap gap-2 sm:mt-6">
           {cardData.chips.map((chip) => (
             <span key={chip} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
               {chip}
@@ -2696,12 +2816,12 @@ function MagicBento({ i18n }: { i18n: I18n }) {
           <a
             href={cardData.link.href}
             {...(cardData.link.external ? { target: '_blank', rel: 'noreferrer' } : {})}
-            className="mt-5 inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+            className="mt-3 inline-flex min-h-10 sm:mt-5 sm:min-h-11 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
           >
             <LocText idText={cardData.link.label.id} enText={cardData.link.label.en} lang={i18n.lang} /> ↗
           </a>
         ) : null}
-        <p className="mt-6 font-mono text-[10px] font-bold uppercase tracking-[.18em] text-on-surface-variant/60">
+        <p className="mt-auto hidden pt-6 font-mono sm:block text-[10px] font-bold uppercase tracking-[.18em] text-on-surface-variant/60">
           <LocText idText="Gulir mengikuti kabel, atau ketuk icon-nya" enText="Scroll along the cable, or tap an icon" lang={i18n.lang} />
         </p>
       </div>
@@ -2711,12 +2831,71 @@ function MagicBento({ i18n }: { i18n: I18n }) {
 
 
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10">
+    <div
+      ref={trackRef}
+      data-testid="skill-scrollstory"
+      className={reduced ? 'relative' : 'relative h-[470svh] lg:h-[510svh]'}
+    >
       <div
-        ref={stageRef}
-        data-testid="skill-cable"
-        className="relative mx-auto h-[780px] w-full max-w-[620px] sm:h-[880px] lg:h-[960px]"
+        data-testid="skill-pin"
+        className={reduced ? 'relative' : 'sticky top-0 h-[100svh] overflow-clip'}
       >
+        {/* Blurred tech-logo backdrop, drifting a touch against the
+            camera so the pinned stage keeps some depth. */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div
+            className="absolute -inset-y-10 inset-x-0 will-change-transform"
+            style={reduced ? undefined : { transform: `translate3d(0, ${(-flow * 30).toFixed(1)}px, 0)` }}
+          >
+            <TechStack i18n={i18n} backdrop />
+          </div>
+        </div>
+        <div
+          className={
+            reduced
+              ? 'relative z-10 mx-auto max-w-6xl px-5 py-28 sm:px-8 sm:py-36'
+              : 'relative z-10 mx-auto flex h-full max-w-6xl flex-col px-5 pb-5 pt-24 sm:px-8 sm:pt-28'
+          }
+        >
+          <div
+            data-testid="skill-heading"
+            className="relative z-20 shrink-0 will-change-transform"
+            style={
+              reduced
+                ? undefined
+                : {
+                    transform: `translate3d(0, ${(-20 * headingShrink).toFixed(1)}px, 0) scale(${(1 - 0.4 * headingShrink).toFixed(3)})`,
+                    transformOrigin: 'top left',
+                    opacity: 1 - 0.5 * headingShrink,
+                    marginBottom: `${(-56 - 40 * headingShrink).toFixed(1)}px`,
+                  }
+            }
+          >
+            {heading}
+          </div>
+          <div
+            className={
+              reduced
+                ? 'grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10'
+                : 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-none lg:gap-10'
+            }
+          >
+      <div
+        ref={viewportRef}
+        data-testid="skill-cable"
+        className={
+          reduced
+            ? 'relative mx-auto h-[780px] w-full max-w-[620px] overflow-clip sm:h-[880px] lg:h-[960px]'
+            : 'relative min-h-0 w-full overflow-clip [mask-image:linear-gradient(to_bottom,transparent,black_7%,black_93%,transparent)]'
+        }
+      >
+        <div
+          data-testid="skill-camera"
+          data-zoom={zoom.toFixed(3)}
+          data-progress={flow.toFixed(3)}
+          className="absolute left-0 top-0 h-[1000px] w-[600px] will-change-transform"
+          style={{ transform: `translate3d(${camX.toFixed(1)}px, ${camY.toFixed(1)}px, 0) scale(${zoom.toFixed(4)})`, transformOrigin: '0 0' }}
+        >
         <svg
           aria-hidden="true"
           className="absolute inset-0 h-full w-full overflow-visible"
@@ -2731,14 +2910,15 @@ function MagicBento({ i18n }: { i18n: I18n }) {
               <stop offset="100%" stopColor="#c6ff33" />
             </linearGradient>
           </defs>
-          {/* the whole cable, thin and faint, always there */}
-          <path d={CABLE_PATH} pathLength={100} stroke="currentColor" strokeWidth="2"
-            vectorEffect="non-scaling-stroke" strokeLinecap="round" className="text-cotton/25" />
-          <path d={CABLE_PATH} pathLength={100} stroke="currentColor" strokeWidth="7"
-            vectorEffect="non-scaling-stroke" strokeLinecap="round" className="text-cotton/[0.06]" />
-          {/* lime current following scroll */}
+          {/* the whole cable ahead of the head: grey, always there */}
+          <path d={CABLE_PATH} pathLength={100} stroke="#9aa0aa" strokeWidth="8"
+            vectorEffect="non-scaling-stroke" strokeLinecap="round" opacity="0.1" />
           <path
-            ref={glowPathRef}
+            data-testid="skill-cable-grey"
+            d={CABLE_PATH} pathLength={100} stroke="#9aa0aa" strokeWidth="2.5"
+            vectorEffect="non-scaling-stroke" strokeLinecap="round" opacity="0.42" />
+          {/* coloured trail already scrolled past */}
+          <path
             data-testid="skill-cable-current"
             d={CABLE_PATH}
             pathLength={100}
@@ -2750,20 +2930,16 @@ function MagicBento({ i18n }: { i18n: I18n }) {
             strokeDashoffset={100 * (1 - shownProgress)}
             style={{ filter: 'drop-shadow(0 0 6px rgba(198,255,51,0.75))' }}
           />
-          {!reduced ? (
-            <path
-              d={CABLE_PATH}
-              pathLength={100}
-              stroke="#eaffb0"
-              strokeWidth="3.5"
-              vectorEffect="non-scaling-stroke"
-              strokeLinecap="round"
-              strokeDasharray="2.5 97.5"
-              className="skill-cable-pulse"
-              style={{ opacity: shownProgress > 0.02 ? 0.9 : 0 }}
-            />
-          ) : null}
-          <circle ref={tipRef} r="7" fill="#c6ff33" style={{ opacity: 0, filter: 'drop-shadow(0 0 10px rgba(198,255,51,0.95))' }} />
+          {/* glowing cable head with a soft tail halo */}
+          <circle cx={head.x} cy={head.y} r="17" fill="#c6ff33" opacity={journey > 0.002 && journey < 0.999 ? 0.16 : 0} />
+          <circle
+            data-testid="skill-cable-head"
+            cx={head.x}
+            cy={head.y}
+            r="7"
+            fill="#eaffb0"
+            style={{ opacity: journey > 0.002 && journey < 0.999 ? 1 : 0, filter: 'drop-shadow(0 0 10px rgba(198,255,51,0.95))' }}
+          />
         </svg>
 
         {cards.map((node, i) => {
@@ -2778,8 +2954,12 @@ function MagicBento({ i18n }: { i18n: I18n }) {
               aria-pressed={isActive}
               aria-label={i18n.lang === 'id' ? node.title.id : node.title.en}
               onClick={() => { manualAtRef.current = progress; openCard(i); }}
-              className="group absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 outline-none"
-              style={{ left: `${(at.x / 600) * 100}%`, top: `${(at.y / 1000) * 100}%` }}
+              className="group absolute z-10 flex flex-col items-center gap-1.5 outline-none"
+              style={{
+                left: `${(at.x / 600) * 100}%`,
+                top: `${(at.y / 1000) * 100}%`,
+                transform: `translate(-50%, -50%) scale(${nodeScale.toFixed(3)})`,
+              }}
             >
               <span
                 className={`relative grid h-[76px] w-[76px] place-items-center rounded-full border-[3px] p-1 transition-all duration-500 sm:h-[92px] sm:w-[92px] ${
@@ -2812,21 +2992,29 @@ function MagicBento({ i18n }: { i18n: I18n }) {
             </button>
           );
         })}
+        </div>
       </div>
 
       <article
         data-testid="skill-card"
-        className="relative min-h-[560px] overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md sm:min-h-[600px] lg:sticky lg:top-28"
+        className={
+          reduced
+            ? 'relative min-h-[560px] overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md sm:min-h-[600px]'
+            : 'relative max-h-[47svh] min-h-0 overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md lg:max-h-none lg:h-full'
+        }
       >
         {leaving !== null && leaving !== active ? (
           <div key={`leaving-${cards[leaving].key}`} aria-hidden="true" className="skill-card-leave pointer-events-none absolute inset-0">
             {renderCardBody(cards[leaving], leaving, false)}
           </div>
         ) : null}
-        <div key={cards[active].key} className={reduced ? undefined : 'skill-card-enter'}>
+        <div key={cards[active].key} className={reduced ? 'h-full' : 'skill-card-enter h-full'}>
           {renderCardBody(cards[active], active, !reduced)}
         </div>
       </article>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2834,17 +3022,17 @@ function MagicBento({ i18n }: { i18n: I18n }) {
 function Skills({ i18n }: { i18n: I18n }) {
   return (
     <section id="skills" className="relative overflow-clip border-y border-line-strong scroll-mt-16">
-      <TechStack i18n={i18n} backdrop />
-      <div className="relative z-10 mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-36">
-        <SectionHeading
-          index="02"
-          kicker={i18n.tx('skills.kicker')}
-          title={i18n.tx('skills.title')}
-          gradient={i18n.lang === 'id' ? ['keandalan'] : ['reliability']}
-        />
-
-        <MagicBento i18n={i18n} />
-      </div>
+      <MagicBento
+        i18n={i18n}
+        heading={
+          <SectionHeading
+            index="02"
+            kicker={i18n.tx('skills.kicker')}
+            title={i18n.tx('skills.title')}
+            gradient={i18n.lang === 'id' ? ['keandalan'] : ['reliability']}
+          />
+        }
+      />
     </section>
   );
 }
