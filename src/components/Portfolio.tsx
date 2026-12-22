@@ -1703,14 +1703,42 @@ function Skills({ i18n }: { i18n: I18n }) {
 
         <MagicBento i18n={i18n} />
 
-        <TechStack />
+        <TechStack i18n={i18n} />
       </div>
     </section>
   );
 }
 
-function TechStack() {
-  const [icons, setIcons] = useState<{ slug: string; label: string; url: string }[] | null>(null);
+type CoreTechIcon = { slug: string; label: string; url: string; hex?: string; category?: string };
+
+/* Expanding tech-logo grid, inspired by the general behaviour of React
+   Bits Pro's Expanding Grid but implemented here from scratch (no Pro
+   registry/license, no dependency): a field of small logo tiles from the
+   admin core tech stack (/api/techstack, same data the old logo strip
+   used — this replaces that strip). A soft "lens" follows the pointer
+   with lag, magnifying and colourising tiles near its centre while the
+   rest stay monochrome and dim; left alone the lens drifts on its own.
+   Clicking a tile opens it large in the centre with a caption. */
+function TechStack({ i18n }: { i18n: I18n }) {
+  const [icons, setIcons] = useState<CoreTechIcon[] | null>(null);
+  const [cols, setCols] = useState(12);
+  const [open, setOpen] = useState<number | null>(null);
+  const [focusIdx, setFocusIdx] = useState(0);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const tileRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const lensRef = useRef({ x: 5.5, y: 2, tx: 5.5, ty: 2, pointer: false, lastPointer: 0 });
+  const reduced = useReducedMotion();
+  const [near, setNear] = useState(false);
+
+  // Own observer (not useNearViewport): the grid only exists after the
+  // icons load, so the observer must (re)attach once they arrive.
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '25% 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [icons]);
 
   useEffect(() => {
     let live = true;
@@ -1723,21 +1751,205 @@ function TechStack() {
     };
   }, []);
 
+  // Column count follows the container width: 12 desktop, fewer on phones.
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = entry.contentRect.width;
+      setCols(w >= 900 ? 12 : w >= 560 ? 8 : 6);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [icons]);
+
+  const rows = cols >= 12 ? 5 : cols >= 8 ? 6 : 7;
+  const tileCount = cols * rows;
+  // Repeat the admin logos to fill the field; the stride keeps neighbours
+  // from matching horizontally or vertically.
+  const tiles = icons?.length
+    ? Array.from({ length: tileCount }, (_, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        return icons[(col * 7 + row * 11 + row * row * 3) % icons.length];
+      })
+    : [];
+
+  // Lens animation: transform/opacity/filter written straight to the tile
+  // nodes each frame (no React re-render), paused offscreen.
+  useEffect(() => {
+    if (!icons?.length || !near) return;
+    let raf = 0;
+    let last = performance.now();
+    const started = last;
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      const dt = Math.min(64, now - last);
+      last = now;
+      const lens = lensRef.current;
+      if (!lens.pointer && !reduced) {
+        // Autoplay drift: a slow Lissajous wander around the field.
+        const t = (now - started) / 1000;
+        lens.tx = cols / 2 - 0.5 + Math.sin(t * 0.35) * (cols / 2 - 1.6);
+        lens.ty = rows / 2 - 0.5 + Math.sin(t * 0.53 + 1.3) * (rows / 2 - 1.1);
+      }
+      // ~0.45s lag behind the target, frame-rate independent.
+      const k = reduced ? 1 : 1 - Math.exp(-dt / 150);
+      lens.x += (lens.tx - lens.x) * k;
+      lens.y += (lens.ty - lens.y) * k;
+      for (let i = 0; i < tileCount; i++) {
+        const el = tileRefs.current[i];
+        if (!el) continue;
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const dx = col - lens.x;
+        const dy = row - lens.y;
+        const d2 = dx * dx + dy * dy;
+        const influence = Math.exp(-d2 / 2.6);
+        const scale = 0.58 + influence * 0.62;
+        const spread = influence * 14;
+        const dist = Math.sqrt(d2) || 1;
+        el.style.transform = `translate(${(dx / dist) * spread}px, ${(dy / dist) * spread}px) scale(${scale.toFixed(3)})`;
+        el.style.opacity = (0.5 + influence * 0.5).toFixed(3);
+        const img = el.firstElementChild as HTMLElement | null;
+        if (img) img.style.filter = `grayscale(${(1 - influence).toFixed(3)})`;
+      }
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [icons, near, cols, rows, tileCount, reduced]);
+
   if (!icons?.length) return null;
 
+  const pointLens = (e: React.PointerEvent) => {
+    const rect = gridRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const lens = lensRef.current;
+    lens.pointer = true;
+    lens.lastPointer = performance.now();
+    lens.tx = clampTo(((e.clientX - rect.left) / rect.width) * cols - 0.5, 0, cols - 1);
+    lens.ty = clampTo(((e.clientY - rect.top) / rect.height) * rows - 0.5, 0, rows - 1);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && open !== null) {
+      e.preventDefault();
+      setOpen(null);
+      tileRefs.current[focusIdx]?.focus();
+      return;
+    }
+    const moves: Record<string, number> = {
+      ArrowRight: 1,
+      ArrowLeft: -1,
+      ArrowDown: cols,
+      ArrowUp: -cols,
+    };
+    const delta = moves[e.key];
+    if (delta === undefined) return;
+    e.preventDefault();
+    const next = clampTo(focusIdx + delta, 0, tileCount - 1);
+    setFocusIdx(next);
+    const lens = lensRef.current;
+    lens.pointer = true;
+    lens.tx = next % cols;
+    lens.ty = Math.floor(next / cols);
+    tileRefs.current[next]?.focus();
+  };
+
+  const openIcon = open !== null ? tiles[open] : null;
+
   return (
-    <Reveal className="mt-14" delay={120}>
-      <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-        {icons.map((ic) => (
-          <div
-            key={ic.slug}
-            title={ic.label}
-            className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-line-strong bg-surface-container/60 p-3 flex items-center justify-center hover:border-primary-container/50 transition-colors"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- remote images w/ runtime fallback */}
-            <img src={ic.url} alt={ic.label} className="max-h-full max-w-full object-contain" loading="lazy" />
+    <Reveal className="mt-16" delay={120}>
+      <div
+        ref={gridRef}
+        role="group"
+        aria-label={i18n.lang === 'id' ? 'Grid logo tech stack. Gerakkan kursor atau gunakan tombol panah, Enter membuka logo.' : 'Tech stack logo grid. Move the cursor or use arrow keys, Enter opens a logo.'}
+        className="relative touch-pan-y select-none"
+        style={{ aspectRatio: `${cols} / ${rows}` }}
+        onPointerMove={pointLens}
+        onPointerDown={pointLens}
+        onPointerLeave={() => {
+          lensRef.current.pointer = false;
+        }}
+        onKeyDown={onKeyDown}
+      >
+        <div
+          className="grid h-full w-full"
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
+        >
+          {tiles.map((icon, i) => (
+            <span key={i} className="flex items-center justify-center">
+              <button
+                type="button"
+                ref={(el) => {
+                  tileRefs.current[i] = el;
+                }}
+                tabIndex={i === focusIdx ? 0 : -1}
+                aria-label={icon.label}
+                aria-expanded={open === i}
+                onFocus={() => setFocusIdx(i)}
+                onClick={() => setOpen(open === i ? null : i)}
+                className="flex aspect-square w-[86%] items-center justify-center rounded-[22%] border-2 border-ink/70 bg-[#f4f4ee] p-[16%] shadow-[3px_4px_0_rgba(0,0,0,0.45)] outline-none will-change-transform focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+                style={{ transform: 'scale(0.58)', opacity: 0.5 }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- runtime icon CDN, same as before */}
+                <img
+                  src={icon.url}
+                  alt={icon.label}
+                  loading="lazy"
+                  draggable={false}
+                  className="max-h-full max-w-full object-contain"
+                  style={{ filter: 'grayscale(1)' }}
+                />
+              </button>
+            </span>
+          ))}
+        </div>
+
+        {/* Centre headline, fades away while a tile is open. */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center transition-opacity duration-500 motion-reduce:transition-none ${open !== null ? 'opacity-0' : 'opacity-100'}`}
+        >
+          <div className="rounded-[1.75rem] bg-black/40 px-7 py-5 backdrop-blur-[3px] sm:px-10 sm:py-6">
+          <p className="font-display text-3xl font-black tracking-[-0.03em] text-white sm:text-5xl">
+            Tech stack
+          </p>
+          <p className="mt-2 font-mono text-[10px] font-bold uppercase tracking-[.18em] text-white/75 sm:text-[11px]">
+            <LocText
+              idText={`${icons.length} teknologi inti · gerakkan kursor, ketuk logo`}
+              enText={`${icons.length} core technologies · move the cursor, tap a logo`}
+              lang={i18n.lang}
+            />
+          </p>
           </div>
-        ))}
+        </div>
+
+        {openIcon ? (
+          <div className="absolute inset-0 z-10 flex items-center justify-center">
+            <button
+              type="button"
+              aria-label={i18n.lang === 'id' ? 'Tutup' : 'Close'}
+              onClick={() => setOpen(null)}
+              className="absolute inset-0 cursor-zoom-out bg-black/45 backdrop-blur-[2px] outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[#c6ff33]"
+            />
+            <div className="relative flex w-[min(78vw,300px)] flex-col items-center rounded-[1.75rem] border-[3px] border-ink bg-[#f4f4ee] px-6 py-7 text-center shadow-[10px_12px_0_#c6ff33] [animation:image-arrive_.35s_ease_both] motion-reduce:[animation:none]">
+              {/* eslint-disable-next-line @next/next/no-img-element -- runtime icon CDN, same as before */}
+              <img src={openIcon.url} alt={openIcon.label} className="h-24 w-24 object-contain sm:h-28 sm:w-28" />
+              <p className="mt-5 font-display text-2xl font-black tracking-tight text-ink">{openIcon.label}</p>
+              <p className="mt-1 font-mono text-[11px] font-bold uppercase tracking-[.16em] text-ink/60">
+                {openIcon.category ?? (i18n.lang === 'id' ? 'Tech stack inti' : 'Core tech stack')}
+              </p>
+              <button
+                type="button"
+                onClick={() => setOpen(null)}
+                className="mt-5 inline-flex min-h-11 items-center rounded-full border-2 border-ink bg-ink px-5 py-2 text-xs font-black text-white outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+              >
+                <LocText idText="Tutup" enText="Close" lang={i18n.lang} />
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
     </Reveal>
   );
