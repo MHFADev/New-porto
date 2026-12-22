@@ -7,6 +7,8 @@ import type { CSSProperties, ReactNode, SVGProps } from 'react';
 import { animate, onScroll, stagger } from 'animejs';
 import type { JSAnimation, ScrollObserver } from 'animejs';
 import { DEFAULT_PROFILE } from '@/lib/profile';
+import { GITHUB_PROJECTS } from '@/lib/github-projects';
+import type { GithubProject } from '@/lib/github-projects';
 import type { Profile } from '@/lib/profile';
 import PhysicsWrapper from '@/components/PhysicsWrapper';
 import ScrollHero from '@/components/ScrollHero';
@@ -1356,7 +1358,7 @@ function GlobeScene({ reduced, location }: { reduced: boolean; location: string 
   );
 }
 
-function About({ profile, i18n }: { profile: Profile; i18n: I18n }) {
+function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; projectCount: number }) {
   const facts = [
     { key: 'name', label: <LocText idText="Nama" enText="Name" lang={i18n.lang} />, value: profile.name },
     { key: 'role', label: <LocText idText="Peran" enText="Role" lang={i18n.lang} />, value: <LocText idText={profile.primaryRole} enText={profile.primaryRoleEn} lang={i18n.lang} /> },
@@ -1385,7 +1387,7 @@ function About({ profile, i18n }: { profile: Profile; i18n: I18n }) {
           </div>
 
           <RevealGroup className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-8 mt-12" staggerMs={100}>
-            {STATS.map((s) => (
+            {STATS.map((s) => (s.label === 'Projects shipped' ? { ...s, to: projectCount } : s)).map((s) => (
               <div key={s.label} className="reveal-item stat-sticker">
                 <div className="font-display font-black text-3xl sm:text-4xl text-ink">
                   <Counter to={s.to} suffix={s.suffix} />
@@ -1895,129 +1897,34 @@ function Certificates({ i18n }: { i18n: I18n }) {
   );
 }
 
-type GithubProject = {
-  slug: string;
-  title: string;
-  category: { id: string; en: string };
-  desc: { id: string; en: string };
-  note?: { id: string; en: string };
-  tech: string[];
-  github: string;
-  live?: string;
-};
+/* GitHub-project catalogue lives in @/lib/github-projects (shared with
+   the admin panel); admin overrides arrive via /api/github-projects. */
 
-/* Every project built with Muse AI that has a public GitHub repo.
-   Preview images live in /public/projects/<slug>.webp (real screenshots). */
-const GITHUB_PROJECTS: GithubProject[] = [
-  {
-    slug: 'ramzy', title: 'Ramzy',
-    category: { id: 'Aplikasi Android', en: 'Android App' },
-    desc: { id: 'Manajer RAM & mode fokus untuk HP Android RAM kecil. Tanpa iklan/tracker, semua proses di perangkat.', en: 'RAM manager & focus mode for low-RAM Android phones. No ads or trackers, everything on-device.' },
-    tech: ['Java', 'Android', 'Shizuku'],
-    github: 'https://github.com/MHFADev/ramzy', live: 'https://ramzyapp.vercel.app',
-  },
-  {
-    slug: 'netly', title: 'Netly',
-    category: { id: 'Simulator Jaringan', en: 'Network Simulator' },
-    desc: { id: 'Simulator jaringan gaya Packet Tracer di Android untuk siswa tanpa laptop: topologi sentuh + CLI perangkat.', en: 'Packet Tracer-style network simulator on Android for students without a laptop: touch topology + device CLI.' },
-    note: { id: 'Repo publik = harness tes emulator/build; source utama tidak di repo ini.', en: 'Public repo = emulator/build test harness; the main source is not in this repo.' },
-    tech: ['Kotlin', 'Android', 'GitHub Actions'],
-    github: 'https://github.com/MHFADev/netly-emu-test',
-  },
-  {
-    slug: 'lensa-rea', title: 'LensaREA',
-    category: { id: 'Alat Developer', en: 'Developer Tool' },
-    desc: { id: 'Gerbang pre-token anti-BLA untuk REA: scan, clean, dan verify artefak lokal sebelum token AI terbuang.', en: 'Pre-token anti-BLA gate for REA: scan, clean, and verify artifacts locally before AI tokens are spent.' },
-    tech: ['Node.js', 'JavaScript', 'CLI', 'MCP'],
-    github: 'https://github.com/MHFADev/lensa-rea', live: 'https://www.npmjs.com/package/lensa-rea',
-  },
-  {
-    slug: 'opencode-termux', title: 'OpenCode v1.19.5 Termux',
-    category: { id: 'Termux / Android', en: 'Termux / Android' },
-    desc: { id: 'OpenCode v1.19.5 native Bionic aarch64 di Termux original, tanpa root/PRoot, install satu perintah.', en: 'OpenCode v1.19.5 running natively (Bionic aarch64) in stock Termux, no root/PRoot, one-command install.' },
-    tech: ['Termux', 'Bionic', 'Shell'],
-    github: 'https://github.com/MHFADev/opencode-v1.19.5-termux',
-  },
-  {
-    slug: 'vyrja-classroom', title: 'Vyrja Classroom',
-    category: { id: 'Lab Komputer', en: 'Computer Lab' },
-    desc: { id: 'Manajemen lab komputer: monitor dan kontrol PC siswa dari meja guru, fork Veyon yang disesuaikan.', en: 'Computer-lab management: monitor and control student PCs from the teacher desk, a tailored Veyon fork.' },
-    tech: ['C++', 'Qt'],
-    github: 'https://github.com/MHFADev/vyrja-class',
-  },
-  {
-    slug: 'politeknik-ssr', title: 'Politeknik SSR PKL System',
-    category: { id: 'Sistem Web', en: 'Web System' },
-    desc: { id: 'Sistem PKL Politeknik SSR: absensi, logbook, pengajuan izin, dan approval dalam satu web.', en: 'Internship (PKL) system for Politeknik SSR: attendance, logbooks, leave requests, and approvals in one web app.' },
-    tech: ['Next.js', 'Supabase', 'PostgreSQL'],
-    github: 'https://github.com/MHFADev/PoliteknikSSR', live: 'https://pkl.politeknikssr.web.id',
-  },
-  {
-    slug: 'umkm-kemayoran', title: 'UMKM Kemayoran E-Catalog',
-    category: { id: 'Katalog Digital', en: 'Digital Catalog' },
-    desc: { id: 'Katalog digital UMKM Kemayoran, Bogor: produk & penjual lokal, panel admin, komentar termoderasi.', en: 'Digital catalog for UMKM in Kemayoran, Bogor: local products & sellers, admin panel, moderated comments.' },
-    tech: ['Next.js', 'Supabase', 'Vercel'],
-    github: 'https://github.com/MHFADev/E-catalog', live: 'https://umkmkemayoran.com',
-  },
-  {
-    slug: 'aetheria-pixels', title: 'Aetheria Pixels',
-    category: { id: 'Game Browser', en: 'Browser Game' },
-    desc: { id: 'Game pixel endless wilds di browser: biome, boss, skill, dan crafting, tanpa install.', en: 'Endless-wilds pixel game in the browser: biomes, bosses, skills, and crafting, no install needed.' },
-    tech: ['JavaScript', 'Canvas', 'Web Audio'],
-    github: 'https://github.com/MHFADev/porto', live: 'https://gitcdn.link/cdn/MHFADev/porto/main/index.html',
-  },
-  {
-    slug: 'new-porto', title: 'New-porto',
-    category: { id: 'Portofolio', en: 'Portfolio' },
-    desc: { id: 'Portofolio ini sendiri: hero scroll-scrubbed, auto-translate ID/EN, dan panel admin.', en: 'This portfolio itself: scroll-scrubbed hero, ID/EN auto-translation, and an admin panel.' },
-    tech: ['Next.js', 'TypeScript', 'Tailwind'],
-    github: 'https://github.com/MHFADev/New-porto', live: 'https://www.mhilmi.my.id',
-  },
-  {
-    slug: 'ramzy-landing', title: 'Ramzy Landing',
-    category: { id: 'Landing Page', en: 'Landing Page' },
-    desc: { id: 'Landing resmi Ramzy: fitur, cara kerja, screenshot, dan unduhan APK.', en: "Ramzy's official landing page: features, how it works, screenshots, and the APK download." },
-    tech: ['React', 'TypeScript', 'Vite'],
-    github: 'https://github.com/MHFADev/ramzy-landing', live: 'https://ramzyapp.vercel.app',
-  },
-  {
-    slug: 'handtracking-ar', title: 'HandTracking AR',
-    category: { id: 'Computer Vision', en: 'Computer Vision' },
-    desc: { id: 'Kamera AR hand-tracking real-time dengan 11 filter cyberpunk dan kontrol gestur via MediaPipe.', en: 'Real-time hand-tracking AR camera with 11 cyberpunk filters and gesture controls, powered by MediaPipe.' },
-    tech: ['Python', 'MediaPipe', 'OpenCV'],
-    github: 'https://github.com/MHFADev/HandTracking',
-  },
-  {
-    slug: 'smartsort-cli', title: 'SmartSort CLI',
-    category: { id: 'Alat CLI', en: 'CLI Tool' },
-    desc: { id: 'CLI offline untuk organize, analyze, dan clean file: smart sorting + deteksi duplikat SHA256.', en: 'Offline CLI to organize, analyze, and clean files: smart sorting + SHA256 duplicate detection.' },
-    tech: ['TypeScript', 'Node.js', 'CLI'],
-    github: 'https://github.com/MHFADev/smartsort-cli',
-  },
-  {
-    slug: 'github-profile', title: 'GitHub Profile README',
-    category: { id: 'Profil GitHub', en: 'GitHub Profile' },
-    desc: { id: 'README profil GitHub animasi/interaktif: SVG custom dan badge data live.', en: 'Animated, interactive GitHub profile README: custom SVG and live-data badges.' },
-    tech: ['SVG', 'GitHub Actions', 'Markdown'],
-    github: 'https://github.com/MHFADev/MHFADev', live: 'https://github.com/MHFADev',
-  },
-];
-
-/* Curved project reel: our own take on the circular-gallery idea.
-   Cards ride a shallow arc (rotateY + drop + scale by distance from the
-   centre), wrap endlessly, and are driven by pointer drag with inertia.
-   No WebGL, no extra dependency — transforms on 13 cards via rAF. */
-function GithubProjectGallery({ i18n }: { i18n: I18n }) {
-  const total = GITHUB_PROJECTS.length;
+/* Curved project reel, scroll-driven: the section is tall and the panel
+   sticks while page scroll scrubs through the projects (delta-based, so
+   auto-slide / buttons / drag share one position and never fight scroll).
+   Cards ride a shallow arc; fast movement adds capped motion blur on the
+   card layer only. No WebGL, no scroll hijack, no extra dependency. */
+const GALLERY_ACCENTS = ['#c6ff33', '#ff5cbb', '#42dcff', '#ffd23f'];
+function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: GithubProject[] }) {
+  const total = projects.length;
   const panelRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLAnchorElement | null)[]>([]);
   const reduced = useReducedMotion();
   const near = useNearViewport(panelRef, '10% 0px');
   const [center, setCenter] = useState(0);
 
   const offsetRef = useRef(0);
+  const offsetTargetRef = useRef(0);
   const velocityRef = useRef(0);
-  const targetRef = useRef<number | null>(null);
+  const autoDirRef = useRef<1 | -1>(1);
+  const lastScrollRef = useRef(0);
+  const scrollYRef = useRef(0);
+  const velSmoothRef = useRef(0);
+  const blurRef = useRef(0);
   const dragRef = useRef<{ id: number; startX: number; lastX: number; lastT: number; moved: boolean; captured: boolean } | null>(null);
   const hoverRef = useRef(false);
   const focusRef = useRef(false);
@@ -2025,8 +1932,10 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
   const suppressClickRef = useRef(0);
   const centerRef = useRef(0);
 
-  const wrapDelta = useCallback(
-    (d: number) => ((d % total) + total * 1.5) % total - total / 2,
+  // Finite reel (scroll has a start and an end): no wrap-around.
+  const wrapDelta = useCallback((d: number) => d, []);
+  const clampOffset = useCallback(
+    (v: number) => Math.max(0, Math.min(Math.max(0, total - 1), v)),
     [total],
   );
 
@@ -2040,7 +1949,7 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
   const render = useCallback(() => {
     const gap = spacing();
     const offset = offsetRef.current;
-    GITHUB_PROJECTS.forEach((_, i) => {
+    projects.forEach((_, i) => {
       const el = cardRefs.current[i];
       if (!el) return;
       const rel = wrapDelta(i - offset);
@@ -2055,44 +1964,42 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
       el.style.zIndex = String(100 - Math.round(dist * 10));
       el.style.visibility = dist > 3.65 ? 'hidden' : 'visible';
       el.style.pointerEvents = dist > 3.55 ? 'none' : 'auto';
+      el.style.boxShadow = dist < 0.5
+        ? `12px 14px 0 ${GALLERY_ACCENTS[i % GALLERY_ACCENTS.length]}`
+        : '7px 8px 0 rgba(0,0,0,0.85)';
     });
-    const idx = ((Math.round(offset) % total) + total) % total;
+    const idx = Math.max(0, Math.min(total - 1, Math.round(offset)));
     if (idx !== centerRef.current) {
       centerRef.current = idx;
       setCenter(idx);
     }
-  }, [spacing, total, wrapDelta]);
+  }, [spacing, total, wrapDelta, projects]);
 
   const goTo = useCallback(
     (index: number) => {
-      const target = offsetRef.current + wrapDelta(index - offsetRef.current);
+      const target = clampOffset(index);
       lastInteractRef.current = performance.now();
       velocityRef.current = 0;
+      offsetTargetRef.current = target;
       if (reduced) {
         offsetRef.current = target;
-        targetRef.current = null;
         render();
-      } else {
-        targetRef.current = target;
       }
     },
-    [reduced, render, wrapDelta],
+    [clampOffset, reduced, render],
   );
 
   const step = useCallback(
     (dir: 1 | -1) => {
-      const base = targetRef.current ?? offsetRef.current;
       lastInteractRef.current = performance.now();
       velocityRef.current = 0;
+      offsetTargetRef.current = clampOffset(Math.round(offsetTargetRef.current) + dir);
       if (reduced) {
-        offsetRef.current = Math.round(base) + dir;
-        targetRef.current = null;
+        offsetRef.current = offsetTargetRef.current;
         render();
-      } else {
-        targetRef.current = Math.round(base) + dir;
       }
     },
-    [reduced, render],
+    [clampOffset, reduced, render],
   );
 
   useEffect(() => {
@@ -2102,44 +2009,112 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
     return () => window.removeEventListener('resize', onResize);
   }, [render]);
 
+  // Page scroll scrubs the reel while the panel is stuck: scroll *deltas*
+  // move the shared target, so auto-slide/buttons/drag never jump when
+  // scroll takes over or lets go. No wheel hijack — the page scrolls
+  // normally through the tall section and out the other side.
+  useEffect(() => {
+    if (reduced || total < 2) return;
+    scrollYRef.current = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const delta = y - scrollYRef.current;
+      scrollYRef.current = y;
+      const section = sectionRef.current;
+      const sticky = stickyRef.current;
+      if (!section || !sticky || delta === 0) return;
+      if (Math.abs(delta) > window.innerHeight * 1.2) return; // anchor jump: resync only
+      const rect = section.getBoundingClientRect();
+      const stickyTop = parseFloat(getComputedStyle(sticky).top) || 0;
+      const stuck = rect.top <= stickyTop + 1 && rect.bottom >= stickyTop + sticky.offsetHeight - 1;
+      if (!stuck) return;
+      const travel = Math.max(1, section.offsetHeight - sticky.offsetHeight);
+      const pxPerCard = travel / (total - 1);
+      offsetTargetRef.current = clampOffset(offsetTargetRef.current + delta / pxPerCard);
+      velocityRef.current = 0;
+      lastScrollRef.current = performance.now();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [clampOffset, reduced, total]);
+
   useEffect(() => {
     if (!near || reduced) return;
+    const trackEl = trackRef.current;
     let raf = 0;
     let last = performance.now();
+    let prevOffset = offsetRef.current;
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
       if (!dragRef.current) {
-        if (targetRef.current !== null) {
-          const diff = targetRef.current - offsetRef.current;
-          offsetRef.current += diff * Math.min(1, dt * 7.5);
-          if (Math.abs(diff) < 0.0015) {
-            offsetRef.current = targetRef.current;
-            targetRef.current = null;
-            lastInteractRef.current = now;
-          }
-        } else if (Math.abs(velocityRef.current) > 0.04) {
-          offsetRef.current += velocityRef.current * dt;
+        if (Math.abs(velocityRef.current) > 0.35) {
+          // Drag inertia, then snap to the nearest card.
+          offsetRef.current = clampOffset(offsetRef.current + velocityRef.current * dt);
+          offsetTargetRef.current = offsetRef.current;
           velocityRef.current *= Math.exp(-dt * 2.4);
           if (Math.abs(velocityRef.current) <= 0.35) {
             velocityRef.current = 0;
-            targetRef.current = Math.round(offsetRef.current);
+            offsetTargetRef.current = clampOffset(Math.round(offsetRef.current));
           }
-        } else if (!hoverRef.current && !focusRef.current && now - lastInteractRef.current > 2600) {
-          offsetRef.current += dt * 0.1;
+        } else {
+          // Auto-slide: idle, visible, untouched. Ping-pongs at the ends;
+          // any scroll/drag/hover/focus pauses it and user input wins.
+          const idle = now - lastInteractRef.current > 3500 && now - lastScrollRef.current > 3500;
+          if (idle && !hoverRef.current && !focusRef.current && total > 1) {
+            offsetTargetRef.current = clampOffset(offsetTargetRef.current + autoDirRef.current * dt * 0.24);
+            if (offsetTargetRef.current >= total - 1 && autoDirRef.current === 1) {
+              autoDirRef.current = -1;
+              lastInteractRef.current = now - 1500; // brief pause at the end
+            } else if (offsetTargetRef.current <= 0 && autoDirRef.current === -1) {
+              autoDirRef.current = 1;
+              lastInteractRef.current = now - 1500;
+            }
+          }
+          const diff = offsetTargetRef.current - offsetRef.current;
+          const scrubbing = now - lastScrollRef.current < 250;
+          offsetRef.current += diff * Math.min(1, dt * (scrubbing ? 11 : 6.5));
+          if (Math.abs(diff) < 0.0015) offsetRef.current = offsetTargetRef.current;
         }
       }
       render();
+
+      // Motion blur proportional to reel velocity, on the card layer only,
+      // capped hard and cleared at rest (cheap on low-end phones).
+      const vel = (offsetRef.current - prevOffset) / dt;
+      prevOffset = offsetRef.current;
+      velSmoothRef.current += (vel - velSmoothRef.current) * 0.35;
+      const speed = Math.abs(velSmoothRef.current);
+      const blur = Math.max(0, Math.min(6, (speed - 0.9) * 2.4));
+      const track = trackRef.current;
+      if (track && Math.abs(blur - blurRef.current) > 0.12) {
+        blurRef.current = blur;
+        if (blur < 0.15) {
+          track.style.filter = '';
+          track.style.transform = '';
+        } else {
+          const stretch = 1 + Math.min(0.028, speed * 0.008);
+          const skew = Math.max(-3.5, Math.min(3.5, -velSmoothRef.current * 1.1));
+          track.style.filter = `blur(${blur.toFixed(2)}px)`;
+          track.style.transform = `scaleX(${stretch.toFixed(3)}) skewX(${skew.toFixed(2)}deg)`;
+        }
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [near, reduced, render]);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (trackEl) {
+        trackEl.style.filter = '';
+        trackEl.style.transform = '';
+      }
+      blurRef.current = 0;
+    };
+  }, [clampOffset, near, reduced, render, total]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== undefined && e.button !== 0) return;
     dragRef.current = { id: e.pointerId, startX: e.clientX, lastX: e.clientX, lastT: performance.now(), moved: false, captured: false };
-    targetRef.current = null;
     velocityRef.current = 0;
     lastInteractRef.current = performance.now();
     // Capture only once a real drag starts, so plain clicks still reach cards.
@@ -2159,7 +2134,8 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
     }
     if (dx !== 0) {
       const gap = spacing();
-      offsetRef.current -= dx / gap;
+      offsetRef.current = clampOffset(offsetRef.current - dx / gap);
+      offsetTargetRef.current = offsetRef.current;
       const dt = Math.max(1, now - drag.lastT) / 1000;
       const v = -(dx / gap) / dt;
       velocityRef.current = velocityRef.current * 0.65 + v * 0.35;
@@ -2178,11 +2154,10 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
     if (drag.moved) suppressClickRef.current = performance.now();
     if (reduced || Math.abs(velocityRef.current) <= 0.35) {
       velocityRef.current = 0;
+      offsetTargetRef.current = clampOffset(Math.round(offsetRef.current));
       if (reduced) {
-        offsetRef.current = Math.round(offsetRef.current);
+        offsetRef.current = offsetTargetRef.current;
         render();
-      } else {
-        targetRef.current = Math.round(offsetRef.current);
       }
     }
   };
@@ -2207,7 +2182,7 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
       step(-1);
     } else if (e.key === 'Enter' && e.target === e.currentTarget) {
       e.preventDefault();
-      window.open(GITHUB_PROJECTS[centerRef.current].github, '_blank', 'noopener,noreferrer');
+      window.open(projects[centerRef.current]?.github ?? projects[0].github, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -2221,13 +2196,19 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
     return `translate(-50%, -50%) translate3d(calc(var(--gs) * ${rel}), ${y.toFixed(1)}px, 0) rotateY(${rotateY.toFixed(1)}deg) rotateZ(${rotateZ.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
   };
 
+  if (total === 0) return null;
+  const current = projects[Math.min(center, total - 1)];
+
   return (
+    <div ref={sectionRef} className="relative h-[215svh] motion-reduce:h-auto sm:h-[245svh] lg:h-[265svh]">
+    <div ref={stickyRef} className="sticky top-16 motion-reduce:static sm:top-20 lg:top-24">
+    <div className="overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-[#0b0b10] shadow-[10px_12px_0_var(--color-ink)]">
     <div
       ref={panelRef}
       role="region"
       aria-roledescription="carousel"
       aria-label={i18n.lang === 'id' ? 'Galeri proyek GitHub, geser untuk menjelajah' : 'GitHub project gallery, drag to explore'}
-      className="relative mb-14 h-[400px] select-none overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-[#0b0b10] shadow-[10px_12px_0_var(--color-ink)] [--gs:205px] sm:h-[480px] sm:[--gs:262px] lg:h-[520px] lg:[--gs:305px]"
+      className="relative h-[430px] select-none overflow-hidden [--gs:228px] sm:h-[500px] sm:[--gs:300px] lg:h-[560px] lg:[--gs:352px]"
       style={{
         backgroundImage:
           'linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px)',
@@ -2240,8 +2221,13 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
     >
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[16%] aspect-square w-[min(125%,980px)] -translate-x-1/2 rounded-full border border-dashed border-white/15" />
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[30%] aspect-square w-[min(92%,720px)] -translate-x-1/2 rounded-full border border-white/10" />
+      <svg aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[58%] h-40 w-full" viewBox="0 0 1000 160" preserveAspectRatio="none">
+        <path d="M -20 30 Q 500 190 1020 30" fill="none" stroke="#c6ff33" strokeOpacity="0.35" strokeWidth="2.5" strokeDasharray="7 9" />
+        <path d="M -20 62 Q 500 222 1020 62" fill="none" stroke="#ff5cbb" strokeOpacity="0.22" strokeWidth="2" strokeDasharray="3 10" />
+      </svg>
 
       <div
+        ref={trackRef}
         tabIndex={0}
         role="group"
         aria-label={i18n.lang === 'id' ? 'Kartu proyek. Gunakan tombol panah kiri dan kanan, Enter membuka GitHub kartu tengah.' : 'Project cards. Use left and right arrow keys, Enter opens the centre card on GitHub.'}
@@ -2254,7 +2240,7 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
         onKeyDown={onKeyDown}
         onDragStart={(e) => e.preventDefault()}
       >
-        {GITHUB_PROJECTS.map((p, i) => {
+        {projects.map((p, i) => {
           const isCenter = i === center;
           return (
             <a
@@ -2268,7 +2254,7 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
               aria-hidden={!isCenter}
               aria-label={`${p.title} — ${i18n.lang === 'id' ? 'buka di GitHub' : 'open on GitHub'}`}
               onClick={(e) => onCardClick(e, i)}
-              className="absolute left-1/2 top-[45%] block w-[min(72vw,340px)] overflow-hidden rounded-[1.15rem] border-[3px] border-ink bg-[#15151d] text-white shadow-[7px_8px_0_rgba(0,0,0,0.85)] outline-none will-change-transform focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+              className="absolute left-1/2 top-[44%] block w-[min(80vw,380px)] sm:w-[430px] lg:w-[470px] overflow-hidden rounded-[1.15rem] border-[3px] border-ink bg-[#15151d] text-white outline-none will-change-transform transition-[box-shadow] duration-300 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
               style={{ transform: initialTransform(i), zIndex: 100 - Math.round(Math.abs(wrapDelta(i)) * 10) }}
             >
               <span className="relative block aspect-[16/10] overflow-hidden border-b-[3px] border-ink">
@@ -2286,7 +2272,7 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
                 <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border-2 border-ink bg-yellow px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-[.12em] text-ink">
                   {String(i + 1).padStart(2, '0')} · <LocText idText={p.category.id} enText={p.category.en} lang={i18n.lang} />
                 </span>
-                <span className="mt-2 block truncate font-display text-lg font-black tracking-tight sm:text-xl">{p.title}</span>
+                <span className="mt-2 block truncate font-display text-xl font-black tracking-tight sm:text-2xl">{p.title}</span>
               </span>
             </a>
           );
@@ -2298,8 +2284,8 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
       </p>
       <p className="pointer-events-none absolute bottom-4 left-4 z-[120] max-w-[calc(100%-8.75rem)] text-left font-mono text-[10px] font-bold uppercase leading-relaxed tracking-[.14em] text-white/65 sm:bottom-5 sm:left-1/2 sm:w-max sm:max-w-[62%] sm:-translate-x-1/2 sm:text-center sm:text-[11px]">
         <LocText
-          idText="Geser untuk menjelajah · klik kartu tengah untuk membuka GitHub"
-          enText="Drag to explore · click the centre card to open GitHub"
+          idText="Scroll untuk menjelajah · klik kartu tengah untuk membuka GitHub"
+          enText="Scroll to explore · click the centre card to open GitHub"
           lang={i18n.lang}
         />
       </p>
@@ -2309,7 +2295,8 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
           aria-label={i18n.lang === 'id' ? 'Proyek sebelumnya' : 'Previous project'}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => step(-1)}
-          className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-cotton text-lg font-black text-surface shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+          disabled={center === 0}
+          className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-cotton disabled:opacity-35 text-lg font-black text-surface shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
         >
           ←
         </button>
@@ -2318,16 +2305,94 @@ function GithubProjectGallery({ i18n }: { i18n: I18n }) {
           aria-label={i18n.lang === 'id' ? 'Proyek berikutnya' : 'Next project'}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => step(1)}
-          className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-yellow text-lg font-black text-ink shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-white"
+          disabled={center === total - 1}
+          className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-yellow disabled:opacity-35 text-lg font-black text-ink shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-white"
         >
           →
         </button>
       </div>
     </div>
+
+    {/* Detail panel for the centred project (replaces the old card grid):
+        fixed minimum height so swapping projects never shifts layout. */}
+    <div className="border-t border-white/10 bg-[#101018] px-5 py-6 text-white sm:px-8" aria-live="polite">
+      <div key={current.slug} className="flex min-h-[252px] flex-col justify-center [animation:image-arrive_.45s_ease_both] motion-reduce:[animation:none] sm:min-h-[214px] md:min-h-[196px]">
+        <div className="grid items-end gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="min-w-0">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-[.2em] text-cyan">
+              {String(Math.min(center, total - 1) + 1).padStart(2, '0')} · <LocText idText={current.category.id} enText={current.category.en} lang={i18n.lang} />
+            </p>
+            <h4 className="mt-2 font-display text-3xl font-black tracking-tight sm:text-4xl">{current.title}</h4>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/75 sm:text-base">
+              <LocText idText={current.desc.id} enText={current.desc.en} lang={i18n.lang} />
+            </p>
+            {current.note ? (
+              <p className="mt-2 font-mono text-[11px] leading-relaxed text-white/50">
+                <LocText idText={current.note.id} enText={current.note.en} lang={i18n.lang} />
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-col items-start gap-4 md:items-end">
+            <div className="flex max-w-sm flex-wrap gap-2 md:justify-end" aria-label={`${current.title} technology stack`}>
+              {current.tech.map((t) => (
+                <span key={t} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
+                  {t}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <a
+                href={current.github}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center rounded-full border-2 border-ink bg-cotton px-5 py-2.5 text-xs font-black text-surface shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+              >
+                GitHub ↗
+              </a>
+              {current.live ? (
+                <a
+                  href={current.live}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-11 items-center rounded-full border-2 border-white/35 px-5 py-2.5 text-xs font-black text-white outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+                >
+                  Live ↗
+                </a>
+              ) : null}
+            </div>
+          </div>
+        </div>
+        <div className="mt-5 flex gap-1.5" role="group" aria-label={i18n.lang === 'id' ? 'Lompat ke proyek' : 'Jump to project'}>
+          {projects.map((p, i) => (
+            <button
+              key={p.slug}
+              type="button"
+              onClick={() => goTo(i)}
+              aria-label={`${i + 1}. ${p.title}`}
+              aria-current={i === center ? 'true' : undefined}
+              className="group flex h-9 flex-1 items-center outline-none sm:h-11 focus-visible:ring-2 focus-visible:ring-[#c6ff33]"
+            >
+              <span
+                className="block w-full rounded-full transition-all duration-300"
+                style={{
+                  height: i === center ? 8 : 5,
+                  background: i === center
+                    ? GALLERY_ACCENTS[i % GALLERY_ACCENTS.length]
+                    : i < center ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.18)',
+                }}
+              />
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+    </div>
+    </div>
+    </div>
   );
 }
 
-function Projects({ i18n }: { i18n: I18n }) {
+function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: GithubProject[] }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
@@ -2448,87 +2513,30 @@ function Projects({ i18n }: { i18n: I18n }) {
         )}
       </div>
 
+      {githubProjects.length > 0 ? (
       <div className="mt-28 sm:mt-36">
         <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-on-surface-variant/70 uppercase">
               <LocText idText="Semua proyek GitHub" enText="All GitHub projects" lang={i18n.lang} />
             </p>
-            <h3 className="mt-2 font-display text-3xl font-black tracking-[-0.035em] text-cotton sm:text-4xl">
+            <h3 className="mt-2 font-display text-3xl font-black tracking-[-0.035em] text-cotton underline decoration-lime decoration-4 underline-offset-8 sm:text-4xl">
               <LocText idText="Proyek GitHub" enText="GitHub projects" lang={i18n.lang} />
             </h3>
           </div>
           <p className="max-w-md text-base leading-relaxed text-on-surface-variant/90">
             <LocText
-              idText="Semua proyek yang pernah saya bangun bareng Muse AI dan punya repo GitHub publik — aplikasi, web, game, sampai alat CLI. Klik GitHub untuk source-nya, Live untuk versi jalan."
-              enText="Every project I have built with Muse AI that has a public GitHub repo — apps, websites, a game, and CLI tools. GitHub for the source, Live for the running version."
+              idText="Semua proyek yang pernah saya bangun bareng Muse AI dan punya repo GitHub publik — aplikasi, web, game, sampai alat CLI. Geser galerinya; detail proyek yang di tengah tampil di bawahnya."
+              enText="Every project I have built with Muse AI that has a public GitHub repo — apps, websites, a game, and CLI tools. Drag the gallery; the centred project’s details show below it."
               lang={i18n.lang}
             />
           </p>
         </div>
 
-        <GithubProjectGallery i18n={i18n} />
+        <GithubProjectGallery i18n={i18n} projects={githubProjects} />
 
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {GITHUB_PROJECTS.map((p, i) => (
-            <Reveal key={p.slug} delay={(i % 3) * 80} className="h-full">
-              <article className="group flex h-full flex-col overflow-hidden rounded-[1.5rem] border-[3px] border-ink bg-surface-container/80 shadow-[7px_8px_0_var(--color-ink)]">
-                <div className="relative aspect-[16/10] overflow-hidden border-b-[3px] border-ink bg-surface-container">
-                  <Image
-                    src={`/projects/${p.slug}.webp`}
-                    alt={`${p.title} preview`}
-                    width={1280}
-                    height={800}
-                    loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col p-5 sm:p-6">
-                  <p className="font-mono text-[10px] font-bold tracking-[.18em] text-cyan uppercase">
-                    {String(i + 1).padStart(2, '0')} · <LocText idText={p.category.id} enText={p.category.en} lang={i18n.lang} />
-                  </p>
-                  <h4 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton">{p.title}</h4>
-                  <p className="mt-3 text-sm leading-relaxed text-on-surface-variant">
-                    <LocText idText={p.desc.id} enText={p.desc.en} lang={i18n.lang} />
-                  </p>
-                  {p.note ? (
-                    <p className="mt-2 font-mono text-[11px] leading-relaxed text-on-surface-variant/70">
-                      <LocText idText={p.note.id} enText={p.note.en} lang={i18n.lang} />
-                    </p>
-                  ) : null}
-                  <div className="mt-4 flex flex-wrap gap-2" aria-label={`${p.title} technology stack`}>
-                    {p.tech.map((t) => (
-                      <span key={t} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="mt-auto flex flex-wrap gap-3 pt-6">
-                    <a
-                      href={p.github}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex min-h-11 items-center rounded-full border-2 border-ink bg-cotton px-4 py-2 text-xs font-black text-surface shadow-[3px_4px_0_var(--color-ink)] transition-transform hover:-translate-y-0.5"
-                    >
-                      GitHub ↗
-                    </a>
-                    {p.live ? (
-                      <a
-                        href={p.live}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-11 items-center rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton transition-colors hover:border-cyan hover:text-cyan"
-                      >
-                        Live ↗
-                      </a>
-                    ) : null}
-                  </div>
-                </div>
-              </article>
-            </Reveal>
-          ))}
-        </div>
       </div>
+      ) : null}
     </section>
   );
 }
@@ -2968,6 +2976,7 @@ export default function Portfolio() {
   const [theme, setTheme] = useState('dark');
   const [introReady, setIntroReady] = useState(false);
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
+  const [githubProjects, setGithubProjects] = useState<GithubProject[]>(GITHUB_PROJECTS);
   const reduced = useReducedMotion();
   const completeIntro = useCallback(() => setIntroReady(true), []);
 
@@ -2989,6 +2998,21 @@ export default function Portfolio() {
     fetch('/api/profile')
       .then((response) => response.ok ? response.json() : DEFAULT_PROFILE)
       .then((data) => { if (live) setProfile(data as Profile); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+
+  // Admin overrides (order/hidden/edits) for the GitHub catalogue. The
+  // static list renders first and stays as the fallback on any failure.
+  useEffect(() => {
+    let live = true;
+    fetch('/api/github-projects')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (live && data && Array.isArray(data.projects)) {
+          setGithubProjects(data.projects as GithubProject[]);
+        }
+      })
       .catch(() => undefined);
     return () => { live = false; };
   }, []);
@@ -3016,11 +3040,11 @@ export default function Portfolio() {
       <main className="relative z-10">
         <ScrollHero reduced={reduced} profile={profile} lang={i18n.lang} />
         <Marquee items={MARQUEE_ITEMS} />
-        <About profile={profile} i18n={i18n} />
+        <About profile={profile} i18n={i18n} projectCount={githubProjects.length} />
         <Skills i18n={i18n} />
         <GitHubContributions profile={profile} i18n={i18n} />
         <Certificates i18n={i18n} />
-        <Projects i18n={i18n} />
+        <Projects i18n={i18n} githubProjects={githubProjects} />
         <WorldScroll i18n={i18n} />
         <Contact profile={profile} i18n={i18n} />
       </main>
