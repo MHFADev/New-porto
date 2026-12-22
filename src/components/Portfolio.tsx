@@ -2493,7 +2493,114 @@ function ProjectContextMeter({ i18n, projects }: { i18n: I18n; projects: GithubP
    Cards ride a shallow arc; fast movement adds capped motion blur on the
    card layer only. No WebGL, no scroll hijack, no extra dependency. */
 const GALLERY_ACCENTS = ['#c6ff33', '#ff5cbb', '#42dcff', '#ffd23f'];
-function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: GithubProject[] }) {
+
+/* Decorative section-05 backdrop, own combination of two ideas: tilted
+   reels of project previews gliding with scroll (reel gallery) receding
+   into fogged depth layers (passage gallery). Pure decoration: blurred,
+   dimmed, pointer-events-none, aria-hidden, behind all section content.
+   The accent glow follows the gallery's centred project. */
+const BACKDROP_ROWS = [
+  { top: '4%', tilt: -6, dir: 1, speed: 0.55, scale: 0.72, opacity: 0.55, offset: 0 },
+  { top: '25%', tilt: 5, dir: -1, speed: 0.85, scale: 0.92, opacity: 0.78, offset: 4 },
+  { top: '46%', tilt: -5, dir: 1, speed: 1.15, scale: 1.08, opacity: 0.95, offset: 8 },
+  { top: '67%', tilt: 6, dir: -1, speed: 0.8, scale: 0.88, opacity: 0.72, offset: 2 },
+  { top: '87%', tilt: -6, dir: 1, speed: 0.5, scale: 0.68, opacity: 0.5, offset: 6 },
+] as const;
+
+function ProjectsBackdrop({ projects, accent }: { projects: GithubProject[]; accent: string }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const reduced = useReducedMotion();
+  const near = useNearViewport(rootRef, '15% 0px');
+
+  useEffect(() => {
+    const rows = rowRefs.current;
+    const place = (scrollPx: number, driftPx: number) => {
+      rows.forEach((row, i) => {
+        if (!row) return;
+        const cfg = BACKDROP_ROWS[i];
+        const half = row.scrollWidth / 2;
+        if (!half) return;
+        const travel = (scrollPx * cfg.speed + driftPx * cfg.speed) % half;
+        const x = cfg.dir === 1 ? -travel : travel - half;
+        row.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0) rotate(${cfg.tilt}deg) scale(${cfg.scale})`;
+      });
+    };
+    if (reduced || !near) {
+      place(140, 0);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const root = rootRef.current;
+      if (root) {
+        const rect = root.getBoundingClientRect();
+        const vh = window.innerHeight;
+        const progress = clamp01((vh - rect.top) / Math.max(1, rect.height + vh));
+        place(progress * 1100, ((now - start) / 1000) * 11);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [near, reduced, projects]);
+
+  if (projects.length === 0) return null;
+  return (
+    <div
+      ref={rootRef}
+      aria-hidden="true"
+      data-projects-backdrop=""
+      className="pointer-events-none absolute inset-y-0 left-1/2 z-0 w-screen -translate-x-1/2"
+    >
+      {/* Sticky viewport layer: the reels stay behind the content for the
+          whole tall section without a section-sized blur repaint. */}
+      <div className="sticky top-0 h-svh overflow-hidden" style={{ perspective: '1100px' }}>
+      {/* Accent glow synced to the centred gallery project. */}
+      <div
+        key={accent}
+        className="absolute inset-0 [animation:image-arrive_.8s_ease_both] motion-reduce:[animation:none]"
+        style={{ background: `radial-gradient(52% 30% at 50% 46%, ${accent}2e, transparent 70%)` }}
+      />
+      <div className="absolute inset-0 opacity-[0.5] [filter:blur(4px)_grayscale(40%)_saturate(0.8)]">
+        {BACKDROP_ROWS.map((cfg, rowIndex) => {
+          const seq = Array.from({ length: 8 }, (_, k) => projects[(cfg.offset + k) % projects.length]);
+          return (
+            <div
+              key={rowIndex}
+              ref={(el) => { rowRefs.current[rowIndex] = el; }}
+              className="absolute left-[-12%] flex w-max gap-5 will-change-transform"
+              style={{ top: cfg.top, opacity: cfg.opacity, transform: `rotate(${cfg.tilt}deg) scale(${cfg.scale})` }}
+            >
+              {[...seq, ...seq].map((p, i) => (
+                <span
+                  key={`${p.slug}-${i}`}
+                  className="block aspect-[16/10] w-[148px] shrink-0 overflow-hidden rounded-xl border border-line-strong sm:w-[218px] lg:w-[252px]"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- decorative reuse of catalogue previews */}
+                  <img src={`/projects/${p.slug}.webp`} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
+                </span>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      {/* Passage fog + readability scrim: fades reels into the section
+          background at the edges and behind the content column. */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(to bottom, var(--color-surface) 0%, transparent 12%, transparent 88%, var(--color-surface) 100%), linear-gradient(to right, var(--color-surface) 0%, transparent 14%, transparent 86%, var(--color-surface) 100%), radial-gradient(72% 52% at 50% 50%, color-mix(in srgb, var(--color-surface) 34%, transparent), transparent 78%)',
+        }}
+      />
+      </div>
+    </div>
+  );
+}
+
+function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; projects: GithubProject[]; onCenterChange?: (index: number) => void }) {
   const total = projects.length;
   const panelRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -2518,6 +2625,10 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
   const lastInteractRef = useRef(0);
   const suppressClickRef = useRef(0);
   const centerRef = useRef(0);
+  const onCenterChangeRef = useRef(onCenterChange);
+  useEffect(() => {
+    onCenterChangeRef.current = onCenterChange;
+  });
 
   // Finite reel (scroll has a start and an end): no wrap-around.
   const wrapDelta = useCallback((d: number) => d, []);
@@ -2559,6 +2670,7 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
     if (idx !== centerRef.current) {
       centerRef.current = idx;
       setCenter(idx);
+      onCenterChangeRef.current?.(idx);
     }
   }, [spacing, total, wrapDelta, projects]);
 
@@ -2981,6 +3093,7 @@ function GithubProjectGallery({ i18n, projects }: { i18n: I18n; projects: Github
 
 function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: GithubProject[] }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [galleryCenter, setGalleryCenter] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
   const listNear = useNearViewport(listRef, '30% 0px');
@@ -3010,6 +3123,11 @@ function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: Github
 
   return (
     <section id="projects" className="relative mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-36 scroll-mt-16">
+      <ProjectsBackdrop
+        projects={githubProjects}
+        accent={GALLERY_ACCENTS[galleryCenter % GALLERY_ACCENTS.length]}
+      />
+      <div className="relative z-[1]">
         <SectionHeading
         index="05"
         kicker={i18n.tx('projects.kicker')}
@@ -3123,10 +3241,11 @@ function Projects({ i18n, githubProjects }: { i18n: I18n; githubProjects: Github
           </div>
         </div>
 
-        <GithubProjectGallery i18n={i18n} projects={githubProjects} />
+        <GithubProjectGallery i18n={i18n} projects={githubProjects} onCenterChange={setGalleryCenter} />
 
       </div>
       ) : null}
+      </div>
     </section>
   );
 }
