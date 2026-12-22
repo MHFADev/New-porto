@@ -1,8 +1,12 @@
-/* Shared GitHub-project catalogue: the public portfolio renders these cards
-   (Circular Gallery + detail grid) and the admin panel manages visibility,
-   order, and text edits on top of them. Overrides live in meta.json under
-   `githubProjects`; this static list stays the fallback when storage or the
-   API is unavailable. Preview images: /public/projects/<slug>.webp. */
+/* Shared static catalogues + admin overrides. Two catalogues live here so
+   the public site and the admin panel resolve them identically:
+   1. GitHub projects (Circular Gallery) — overrides in meta.json under
+      `githubProjects`.
+   2. Section 06 "Jelajahi Dunia" scenes — overrides ride in the same meta
+      object under `githubProjects.world` (one storage object, older admin
+      clients preserve it; see /api/admin/data).
+   These static lists stay the fallback when storage or the API is
+   unavailable. Preview images: /public/projects/<slug>.webp. */
 
 export type GithubProject = {
   slug: string;
@@ -130,6 +134,8 @@ export type GithubProjectsMeta = {
   /** Slugs hidden from the public site. */
   hidden?: string[];
   edits?: Record<string, GithubProjectEdit>;
+  /** Section 06 overrides; see the world catalogue at the bottom. */
+  world?: WorldMeta;
 };
 
 export type ResolvedGithubProject = GithubProject & {
@@ -189,6 +195,8 @@ export function normalizeGithubProjectsMeta(value: unknown): GithubProjectsMeta 
   if (order.some((slug, i) => slug !== GITHUB_PROJECTS[i].slug)) meta.order = order;
   if (hidden.length) meta.hidden = hidden;
   if (Object.keys(edits).length) meta.edits = edits;
+  const world = normalizeWorldMeta(input.world);
+  if (Object.keys(world).length) meta.world = world;
   return meta;
 }
 
@@ -226,4 +234,267 @@ export function visibleGithubProjects(meta?: GithubProjectsMeta | null): GithubP
       slug: p.slug, title: p.title, category: p.category, desc: p.desc,
       note: p.note, tech: p.tech, github: p.github, live: p.live,
     }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Section 06 "Jelajahi Dunia / Scroll the World" catalogue + overrides */
+/* ------------------------------------------------------------------ */
+
+/** Scene images uploaded from the admin panel go through the existing
+ *  project-image upload endpoint with this file-name prefix, so the photo
+ *  project lists (admin + public) can filter them out. */
+export const WORLD_IMAGE_PREFIX = 'worldscene-';
+
+export type WorldText = { id: string; en: string };
+
+export type WorldScene = {
+  slug: string;
+  img: string;
+  eyebrow: WorldText;
+  short: WorldText;
+  title: WorldText;
+  body: WorldText;
+  tags: WorldText[];
+  accent: string;
+};
+
+const tag = (id: string, en: string): WorldText => ({ id, en });
+
+export const WORLD_SCENES: WorldScene[] = [
+  {
+    slug: 'meja-kerja',
+    img: '/foto/WhatsApp%20Image%202026-07-22%20at%2009.57.08.webp',
+    eyebrow: { en: '01 · The bench', id: '01 · Meja kerja' },
+    short: { en: 'The bench', id: 'Meja kerja' },
+    title: { en: 'From the workbench up.', id: 'Dari meja kerja ke atas.' },
+    body: { en: 'Every system I touch gets the same treatment: diagnosed, stabilized, documented.', id: 'Setiap sistem yang saya sentuh mendapat perlakuan yang sama: didiagnosis, distabilkan, didokumentasikan.' },
+    tags: [tag('Dukungan', 'Support'), tag('Pemecahan Masalah', 'Troubleshooting'), tag('Perawatan', 'Maintenance')],
+    accent: '#c6ff33',
+  },
+  {
+    slug: 'kode',
+    img: '/foto/IMG_20260709_130641.webp',
+    eyebrow: { en: '02 · The code', id: '02 · Kode' },
+    short: { en: 'The code', id: 'Kode' },
+    title: { en: 'Where maintenance meets software.', id: 'Saat perawatan bertemu perangkat lunak.' },
+    body: { en: 'Support tools, dashboards, and full apps, shipped with Next.js & TypeScript.', id: 'Alat pendukung, dasbor, dan aplikasi penuh, dibangun dengan Next.js & TypeScript.' },
+    tags: [tag('Next.js', 'Next.js'), tag('TypeScript', 'TypeScript'), tag('Full-Stack', 'Full-Stack')],
+    accent: '#7d39eb',
+  },
+  {
+    slug: 'lapangan',
+    img: '/foto/WhatsApp%20Image%202026-07-09%20at%2012.06.57.webp',
+    eyebrow: { en: '03 · On the floor', id: '03 · Di lapangan' },
+    short: { en: 'On the floor', id: 'Di lapangan' },
+    title: { en: 'Hands-on support.', id: 'Dukungan langsung di lokasi.' },
+    body: { en: 'Close to the end user, on-site when it counts, calm under pressure.', id: 'Dekat dengan pengguna akhir, hadir di lokasi saat dibutuhkan, tenang di bawah tekanan.' },
+    tags: [tag('Dukungan IT', 'IT Support'), tag('Jaringan', 'Network'), tag('Di Lokasi', 'On-site')],
+    accent: '#ffffff',
+  },
+  {
+    slug: 'infrastruktur',
+    img: '/foto/WhatsApp%20Image%202026-07-11%20at%2012.08.26.webp',
+    eyebrow: { en: '04 · The infrastructure', id: '04 · Infrastruktur' },
+    short: { en: 'Infrastructure', id: 'Infrastruktur' },
+    title: { en: 'Keeping systems alive.', id: 'Menjaga sistem tetap hidup.' },
+    body: { en: 'Servers, switches, and the connections between them, stable and monitored.', id: 'Server, switch, dan koneksi di antaranya, stabil dan terpantau.' },
+    tags: [tag('Infrastruktur', 'Infrastructure'), tag('Server', 'Server'), tag('Jaringan', 'Network')],
+    accent: '#a678ff',
+  },
+];
+
+export const WORLD_SECTION_DEFAULTS = {
+  kicker: { id: 'CATATAN LAPANGAN / 2026', en: 'FIELD NOTES / 2026' } as WorldText,
+  heading: { id: 'Kerja nyata. Dunia nyata.', en: 'Real work. Real world.' } as WorldText,
+  intro: {
+    id: 'Gerakkan pandangan menyamping sementara halaman bergerak ke bawah. Tur dunia kecil melalui sistem, kode, dan kerja langsung di balik setiap hasil.',
+    en: 'Drag your eyes sideways while the page moves down. A small world tour through the systems, code, and hands-on work behind every result.',
+  } as WorldText,
+  finale: { id: 'Proyek besar Anda berikutnya.', en: 'Your next big thing.' } as WorldText,
+};
+
+/** Per-scene overrides from the admin panel. Empty/missing fields fall back
+ *  to the catalogue; empty tag lists fall back too. */
+export type WorldSceneEdit = {
+  titleId?: string; titleEn?: string;
+  bodyId?: string; bodyEn?: string;
+  eyebrowId?: string; eyebrowEn?: string;
+  shortId?: string; shortEn?: string;
+  tagsId?: string[]; tagsEn?: string[];
+  /** Uploaded replacement image URL (/api/images/…). */
+  image?: string;
+  /** Accent colour, #rrggbb. */
+  accent?: string;
+};
+
+export type WorldSectionEdit = {
+  kickerId?: string; kickerEn?: string;
+  headingId?: string; headingEn?: string;
+  introId?: string; introEn?: string;
+  finaleId?: string; finaleEn?: string;
+};
+
+export type WorldMeta = {
+  order?: string[];
+  hidden?: string[];
+  edits?: Record<string, WorldSceneEdit>;
+  section?: WorldSectionEdit;
+};
+
+export type ResolvedWorldScene = WorldScene & { hidden: boolean; edited: boolean; eyebrowEdited: boolean };
+export type ResolvedWorldSection = {
+  kicker: WorldText; heading: WorldText; intro: WorldText; finale: WorldText;
+  /** True when the heading text itself was overridden (plain rendering). */
+  headingEdited: boolean;
+  finaleEdited: boolean;
+};
+
+const WORLD_SLUGS = new Set(WORLD_SCENES.map((s) => s.slug));
+
+function cleanWorldSlugList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && WORLD_SLUGS.has(item) && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function cleanTagList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const tags = value
+    .map((item) => cleanText(item, 40))
+    .filter((item): item is string => Boolean(item))
+    .slice(0, 8);
+  return tags.length ? tags : undefined;
+}
+
+function cleanWorldImage(value: unknown): string | undefined {
+  const text = cleanText(value, 500);
+  if (!text) return undefined;
+  // Only our own image proxy / bundled photos — never arbitrary schemes.
+  return /^\/api\/images\/[^\s]+$/.test(text) || /^\/foto\/[^\s]+$/.test(text) ? text : undefined;
+}
+
+function cleanAccent(value: unknown): string | undefined {
+  const text = cleanText(value, 7);
+  return text && /^#[0-9a-f]{6}$/i.test(text) ? text.toLowerCase() : undefined;
+}
+
+/** Validate/repair untrusted world override data, same contract as
+ *  normalizeGithubProjectsMeta: unknown scenes/fields dropped, partial
+ *  order repaired so no scene can silently disappear. */
+export function normalizeWorldMeta(value: unknown): WorldMeta {
+  if (!value || typeof value !== 'object') return {};
+  const input = value as Partial<WorldMeta>;
+  const order = cleanWorldSlugList(input.order);
+  for (const scene of WORLD_SCENES) {
+    if (!order.includes(scene.slug)) order.push(scene.slug);
+  }
+  const hidden = cleanWorldSlugList(input.hidden);
+  const edits: Record<string, WorldSceneEdit> = {};
+  if (input.edits && typeof input.edits === 'object') {
+    for (const [slug, raw] of Object.entries(input.edits)) {
+      if (!WORLD_SLUGS.has(slug) || !raw || typeof raw !== 'object') continue;
+      const edit: WorldSceneEdit = {
+        titleId: cleanText(raw.titleId, 120),
+        titleEn: cleanText(raw.titleEn, 120),
+        bodyId: cleanText(raw.bodyId, 500),
+        bodyEn: cleanText(raw.bodyEn, 500),
+        eyebrowId: cleanText(raw.eyebrowId, 60),
+        eyebrowEn: cleanText(raw.eyebrowEn, 60),
+        shortId: cleanText(raw.shortId, 40),
+        shortEn: cleanText(raw.shortEn, 40),
+        tagsId: cleanTagList(raw.tagsId),
+        tagsEn: cleanTagList(raw.tagsEn),
+        image: cleanWorldImage(raw.image),
+        accent: cleanAccent(raw.accent),
+      };
+      if (Object.values(edit).some(Boolean)) edits[slug] = edit;
+    }
+  }
+  let section: WorldSectionEdit | undefined;
+  if (input.section && typeof input.section === 'object') {
+    const raw = input.section;
+    const cleaned: WorldSectionEdit = {
+      kickerId: cleanText(raw.kickerId, 80),
+      kickerEn: cleanText(raw.kickerEn, 80),
+      headingId: cleanText(raw.headingId, 160),
+      headingEn: cleanText(raw.headingEn, 160),
+      introId: cleanText(raw.introId, 600),
+      introEn: cleanText(raw.introEn, 600),
+      finaleId: cleanText(raw.finaleId, 160),
+      finaleEn: cleanText(raw.finaleEn, 160),
+    };
+    if (Object.values(cleaned).some(Boolean)) section = cleaned;
+  }
+  const meta: WorldMeta = {};
+  if (order.some((slug, i) => slug !== WORLD_SCENES[i].slug)) meta.order = order;
+  if (hidden.length) meta.hidden = hidden;
+  if (Object.keys(edits).length) meta.edits = edits;
+  if (section) meta.section = section;
+  return meta;
+}
+
+function resolveTags(base: WorldText[], edit?: WorldSceneEdit): WorldText[] {
+  if (!edit?.tagsId && !edit?.tagsEn) return base;
+  const count = Math.max(edit.tagsId?.length ?? 0, edit.tagsEn?.length ?? 0);
+  return Array.from({ length: count }, (_, i) => ({
+    id: edit.tagsId?.[i] ?? edit.tagsEn?.[i] ?? '',
+    en: edit.tagsEn?.[i] ?? edit.tagsId?.[i] ?? '',
+  }));
+}
+
+/** Full ordered scene list with edits applied and hidden flags (admin view). */
+export function resolveWorldScenes(meta?: WorldMeta | null): ResolvedWorldScene[] {
+  const clean = normalizeWorldMeta(meta ?? {});
+  const order = clean.order ?? WORLD_SCENES.map((s) => s.slug);
+  const hidden = new Set(clean.hidden ?? []);
+  const bySlug = new Map(WORLD_SCENES.map((s) => [s.slug, s]));
+  return order.map((slug) => {
+    const base = bySlug.get(slug)!;
+    const edit = clean.edits?.[slug];
+    return {
+      slug,
+      img: edit?.image ?? base.img,
+      eyebrow: { id: edit?.eyebrowId ?? base.eyebrow.id, en: edit?.eyebrowEn ?? base.eyebrow.en },
+      short: { id: edit?.shortId ?? base.short.id, en: edit?.shortEn ?? base.short.en },
+      title: { id: edit?.titleId ?? base.title.id, en: edit?.titleEn ?? base.title.en },
+      body: { id: edit?.bodyId ?? base.body.id, en: edit?.bodyEn ?? base.body.en },
+      tags: resolveTags(base.tags, edit),
+      accent: edit?.accent ?? base.accent,
+      hidden: hidden.has(slug),
+      edited: Boolean(edit),
+      eyebrowEdited: Boolean(edit?.eyebrowId || edit?.eyebrowEn),
+    };
+  });
+}
+
+/** What the public site shows: ordered, edited, hidden removed. */
+export type VisibleWorldScene = WorldScene & { eyebrowEdited: boolean };
+
+export function visibleWorldScenes(meta?: WorldMeta | null): VisibleWorldScene[] {
+  return resolveWorldScenes(meta)
+    .filter((s) => !s.hidden)
+    .map(({ slug, img, eyebrow, short, title, body, tags, accent, eyebrowEdited }) => ({ slug, img, eyebrow, short, title, body, tags, accent, eyebrowEdited }));
+}
+
+export function resolveWorldSection(meta?: WorldMeta | null): ResolvedWorldSection {
+  const section = normalizeWorldMeta(meta ?? {}).section;
+  const pick = (key: keyof typeof WORLD_SECTION_DEFAULTS, id?: string, en?: string): WorldText => ({
+    id: id ?? WORLD_SECTION_DEFAULTS[key].id,
+    en: en ?? WORLD_SECTION_DEFAULTS[key].en,
+  });
+  return {
+    kicker: pick('kicker', section?.kickerId, section?.kickerEn),
+    heading: pick('heading', section?.headingId, section?.headingEn),
+    intro: pick('intro', section?.introId, section?.introEn),
+    finale: pick('finale', section?.finaleId, section?.finaleEn),
+    headingEdited: Boolean(section?.headingId || section?.headingEn),
+    finaleEdited: Boolean(section?.finaleId || section?.finaleEn),
+  };
 }
