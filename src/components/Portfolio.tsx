@@ -1514,32 +1514,41 @@ function GlobeScene({ reduced, location }: { reduced: boolean; location: string 
   );
 }
 
-/* Lanyard ID card, our own lightweight version: DOM/CSS card + a small
+/* Lanyard ID card, our own lightweight version: DOM/CSS 3D card + a small
    elastic-strap simulation written straight to node transforms (no WebGL,
-   no three.js). The card hangs on a springy strap: drag it as far as you
-   like in any direction, the strap stretches and tightens, and on release
-   gravity + the strap spring swing it back to rest with damping. A plain
-   click/tap flips it front/back. Photo comes from the admin Profil tab
+   no three.js). There is no box/stage panel: the black strap comes from
+   far above the frame (virtual anchor ~980px above the About column,
+   strap drawn further up and faded out), and the first time the About
+   section reaches the upper viewport the card DROPS in from above the
+   frame under gravity, the strap catches it with an elastic bounce or
+   two, and it settles upright in the right column where the old fact
+   table used to be. Drag it as far as you like in any direction; the
+   strap stretches/thins and the card tilts in 3D with its velocity.
+   A plain click/tap flips it. Photo comes from the admin Profil tab
    (profile.lanyardPhoto); without one an honest H. placeholder shows.
-   Physics pauses offscreen / hidden tab, and reduced-motion gets a still,
-   upright card with instant flip. Card typography scales with the card
-   itself (container-query units) so text never crowds at any width. */
+   Physics pauses offscreen / hidden tab; reduced-motion gets the card
+   already at rest, strap still coming from above. Card typography
+   scales with the card itself (container-query units). */
+const LANYARD_ANCHOR_Y = -980;
 function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const strapRefs = useRef<(SVGPathElement | null)[]>([]);
+  const shadowRef = useRef<HTMLDivElement>(null);
+  const markRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const near = useNearViewport(stageRef, '15% 0px');
+  const near = useNearViewport(stageRef, '25% 0px');
   const [flipped, setFlipped] = useState(false);
   const flippedRef = useRef(false);
-  // Position is the card's top-centre (the clip) relative to the strap
-  // anchor at the top-centre of the stage. Rest pose is (0, restLength).
+  // Position is the card's top-centre (the clip) relative to the stage's
+  // top-centre. The strap's virtual anchor sits LANYARD_ANCHOR_Y above the stage,
+  // out of frame; rest pose is (0, restLength()).
   const sim = useRef({
-    x: 0, y: 140, vx: 0, vy: 0,
+    x: -34, y: -720, vx: 0, vy: 0,
     dragging: false, targetX: 0, targetY: 140, grabDX: 0, grabDY: 0,
     downX: 0, downY: 0, downAt: 0, moved: 0,
     tiltX: 0, tiltY: 0, tiltTargetX: 0, tiltTargetY: 0,
-    introduced: false, raf: 0, last: 0,
+    introduced: false, dropAt: 0, raf: 0, last: 0,
   });
 
   const restLength = useCallback(() => {
@@ -1554,93 +1563,154 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
     const card = cardRef.current;
     if (!stage || !card) return;
     const s = sim.current;
+    const visible = s.introduced || reduced;
     const anchorX = stage.clientWidth / 2;
     const cardTopX = anchorX + s.x;
     const cardTopY = s.y;
     const cardW = card.offsetWidth;
-    const theta = Math.atan2(s.x, Math.max(24, s.y));
-    const rot = clampTo((theta * 180) / Math.PI * 0.55 + s.vx * 0.012, -40, 40);
-    const gloss = 50 + Math.sin(theta) * 80 + s.vx * 0.05;
-    card.style.transform = `translate(${cardTopX - cardW / 2}px, ${cardTopY}px) rotate(${rot}deg)`;
-    card.style.zIndex = s.dragging ? '40' : '2';
+    const theta = Math.atan2(s.x, Math.max(60, s.y - LANYARD_ANCHOR_Y));
+    const rot = clampTo((theta * 180) / Math.PI * 0.85 + s.vx * 0.01, -42, 42);
+    const speed = Math.hypot(s.vx, s.vy);
+    const scale = 1 + Math.min(0.035, speed / 26000);
+    const gloss = 50 + Math.sin(theta) * 85 + s.vx * 0.05 + s.tiltY * 1.6;
+    card.style.opacity = visible ? '1' : '0';
+    card.style.transform = `translate(${cardTopX - cardW / 2}px, ${cardTopY}px) rotate(${rot}deg) scale(${scale})`;
+    card.style.zIndex = s.dragging ? '40' : '3';
     card.style.setProperty('--lanyard-gloss', `${clampTo(gloss, 4, 96)}%`);
     card.style.setProperty('--lanyard-tilt-x', `${s.tiltX.toFixed(2)}deg`);
     card.style.setProperty('--lanyard-tilt-y', `${s.tiltY.toFixed(2)}deg`);
-    // Strap: quadratic curve from the anchor to the clip. Taut under load
-    // (nearly straight, slightly thinner), bowing when slack so it reads
-    // as fabric, not a rigid rod.
-    const dist = Math.hypot(s.x, s.y);
-    const slack = clampTo((restLength() - dist) / restLength(), 0, 1);
-    const bow = (-s.vx * 0.03) + Math.sign(s.x || 1) * slack * 34;
+    // Soft ground shadow on the section background: grows and darkens as
+    // the card falls toward its rest height, shrinks while it is high.
+    const shadow = shadowRef.current;
+    if (shadow) {
+      const prox = clampTo(1 - (restLength() - s.y) / 760, 0.22, 1.12);
+      shadow.style.opacity = visible ? `${0.1 + prox * 0.3}` : '0';
+      shadow.style.transform = `translate(calc(-50% + ${s.x * 0.92}px), 0) scale(${prox})`;
+    }
+    // Strap: cubic from far above the frame (faded out by the gradient)
+    // down to the clip. Taut and thinner under load, bowing when slack
+    // so it reads as woven fabric, not a rigid rod.
+    const dist = Math.hypot(s.x, s.y - LANYARD_ANCHOR_Y);
+    const natural = (restLength() - LANYARD_ANCHOR_Y) - 34;
+    const slack = clampTo((natural - dist) / natural, 0, 1);
+    const bow = (-s.vx * 0.035) + Math.sign(s.x || 1) * slack * 52;
     const midX = (anchorX + cardTopX) / 2 + bow;
-    const midY = cardTopY / 2 + slack * 26;
-    const d = `M ${anchorX} -6 Q ${midX} ${midY} ${cardTopX} ${cardTopY + 16}`;
-    strapRefs.current.forEach((path) => path?.setAttribute('d', d));
-    const tension = clampTo((dist - restLength()) / 420, 0, 1);
-    strapRefs.current[0]?.setAttribute('stroke-width', `${17 - tension * 4}`);
-  }, [restLength]);
+    const midY = (LANYARD_ANCHOR_Y + cardTopY) / 2 + slack * 46;
+    const d = `M ${anchorX} -1750 C ${anchorX + bow * 0.15} -760, ${midX} ${midY}, ${cardTopX} ${cardTopY + 15}`;
+    strapRefs.current.forEach((path) => {
+      if (!path) return;
+      path.setAttribute('d', d);
+      path.style.opacity = visible ? '1' : '0';
+    });
+    const tension = clampTo((dist - natural) / 460, 0, 1);
+    strapRefs.current[0]?.setAttribute('stroke-width', `${19 - tension * 5}`);
+    strapRefs.current[1]?.setAttribute('stroke-width', `${13 - tension * 3.5}`);
+    // Small white H. mark riding the strap just above the clip, like the
+    // printed logo on a real lanyard.
+    const mark = markRef.current;
+    if (mark) {
+      const markY = cardTopY - 66;
+      const t = (markY - LANYARD_ANCHOR_Y) / Math.max(60, cardTopY - LANYARD_ANCHOR_Y);
+      const markX = anchorX + (cardTopX - anchorX) * t + bow * 0.35;
+      mark.style.opacity = visible ? '1' : '0';
+      mark.style.transform = `translate(${markX}px, ${markY}px) translate(-50%, -50%) rotate(${(theta * 180) / Math.PI}deg)`;
+    }
+  }, [restLength, reduced]);
 
   useEffect(() => {
     const s = sim.current;
-    if (!s.introduced) { s.y = restLength(); }
+    if (reduced && !s.introduced) {
+      s.introduced = true;
+      s.x = 0; s.y = restLength(); s.vx = 0; s.vy = 0;
+    }
     draw();
     const onResize = () => draw();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [draw, restLength]);
+  }, [draw, restLength, reduced]);
 
   useEffect(() => {
     if (reduced || !near) return;
     const s = sim.current;
-    if (!s.introduced) {
-      // Intro: drop in from up-left, swinging into place.
-      s.introduced = true;
-      s.x = -(stageRef.current?.clientWidth ?? 360) * 0.3;
-      s.y = restLength() * 0.5;
-      s.vx = 240; s.vy = 60;
-    }
     let alive = true;
-    const GRAVITY = 1500; // px/s^2
-    const STRAP_K = 55; // strap spring; unstretched length sits above rest
+    const GRAVITY = 1900; // px/s^2
+    const STRAP_K = 50; // strap spring, stiffening progressively
+    const STRAP_K2 = 0.15;
     const tick = (now: number) => {
       if (!alive) return;
+      const stage = stageRef.current;
+      const card = cardRef.current;
+      if (!stage || !card) { s.raf = requestAnimationFrame(tick); return; }
+      if (!s.introduced) {
+        const rect = stage.getBoundingClientRect();
+        if (rect.bottom < 0) {
+          // Scrolled straight past: settle at rest, no unseen drop.
+          s.introduced = true;
+          s.x = 0; s.y = restLength(); s.vx = 0; s.vy = 0;
+        } else if (rect.top <= window.innerHeight * 0.42) {
+          // The drop: start with the whole card above the viewport frame,
+          // strap slack, gravity does the rest.
+          s.introduced = true;
+          s.dropAt = now;
+          s.x = -34;
+          s.y = -rect.top - card.offsetHeight - 26;
+          s.vx = 90; s.vy = 0;
+        } else {
+          draw();
+          s.raf = requestAnimationFrame(tick);
+          return;
+        }
+      }
       const dt = Math.min(0.033, s.last ? (now - s.last) / 1000 : 1 / 60);
       s.last = now;
       const t = now / 1000;
       const rest = restLength();
-      const natural = rest - GRAVITY / STRAP_K;
+      const distRest = rest - LANYARD_ANCHOR_Y;
+      // Unstretched length chosen so gravity equilibrium sits at rest.
+      const seq = (-STRAP_K + Math.sqrt(STRAP_K * STRAP_K + 4 * STRAP_K2 * GRAVITY)) / (2 * STRAP_K2);
+      const natural = distRest - seq;
+      const sinceDrop = s.dropAt ? (now - s.dropAt) / 1000 : 99;
       const steps = 4;
       const h = dt / steps;
       for (let i = 0; i < steps; i++) {
         let ax = 0;
         let ay = GRAVITY;
-        const dist = Math.max(1, Math.hypot(s.x, s.y));
+        const dx = s.x;
+        const dy = s.y - LANYARD_ANCHOR_Y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
         if (dist > natural) {
-          // Elastic strap pulling back toward the anchor; the further the
-          // stretch, the stronger the pull (and the thinner it draws).
-          const pull = STRAP_K * (dist - natural);
-          ax -= (s.x / dist) * pull;
-          ay -= (s.y / dist) * pull;
+          const stretch = dist - natural;
+          const pull = STRAP_K * stretch + (STRAP_K2 * stretch * stretch) / (1 + stretch / 220);
+          // Radial damping, extra-strong just after the drop so the card
+          // bounces once or twice instead of yo-yoing.
+          const vr = (s.vx * dx + s.vy * dy) / dist;
+          const radialDamp = 4.5 + 8 * Math.exp(-sinceDrop * 1.4);
+          const force = pull + radialDamp * vr;
+          ax -= (dx / dist) * force;
+          ay -= (dy / dist) * force;
         }
         if (s.dragging) {
-          // Hand spring toward the pointer target: stiffens with distance
-          // so a far pull feels tense, never rubber-band loose.
           const gap = Math.hypot(s.targetX - s.x, s.targetY - s.y);
           const k = 120 + Math.min(140, gap * 0.35);
           ax += (s.targetX - s.x) * k - s.vx * 16;
           ay += (s.targetY - s.y) * k - s.vy * 16 - GRAVITY * 0.55;
         } else {
-          ax += Math.sin(t * 0.7) * 13 + Math.sin(t * 1.63 + 1.2) * 7; // breeze
-          ax -= s.vx * 0.34;
-          ay -= s.vy * 0.34;
+          ax += Math.sin(t * 0.7) * 8 + Math.sin(t * 1.63 + 1.2) * 4; // breeze
         }
+        // Air drag (quadratic, caps the fall) + gentle general damping.
+        ax -= s.vx * Math.abs(s.vx) * 0.00024 + s.vx * 0.52;
+        ay -= s.vy * Math.abs(s.vy) * 0.00024 + s.vy * 0.52;
         s.vx += ax * h;
         s.vy += ay * h;
         s.x += s.vx * h;
         s.y += s.vy * h;
       }
-      s.tiltX += (s.tiltTargetX - s.tiltX) * Math.min(1, dt * 7);
-      s.tiltY += (s.tiltTargetY - s.tiltY) * Math.min(1, dt * 7);
+      // 3D tilt follows velocity (card flying/leaning into its motion)
+      // plus whatever hover tilt the pointer asks for.
+      const dynTiltX = clampTo(-s.vy * 0.011, -16, 12);
+      const dynTiltY = clampTo(s.vx * 0.015, -20, 20);
+      s.tiltX += (s.tiltTargetX + dynTiltX - s.tiltX) * Math.min(1, dt * 6);
+      s.tiltY += (s.tiltTargetY + dynTiltY - s.tiltY) * Math.min(1, dt * 6);
       draw();
       s.raf = requestAnimationFrame(tick);
     };
@@ -1656,9 +1726,9 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
     setFlipped(flippedRef.current);
   }, []);
 
-  // Pointer position as a drag target for the clip, relative to the anchor.
-  // The only limits keep the card mostly on screen horizontally and within
-  // a generous vertical band — pulling far across the stage is the point.
+  // Pointer position as a drag target for the clip, relative to the stage
+  // top-centre. Limits only keep the card mostly on screen horizontally;
+  // pulling far across (or up out of frame) is the point.
   const pointerTarget = (event: React.PointerEvent) => {
     const stage = stageRef.current;
     const s = sim.current;
@@ -1669,7 +1739,7 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
     const rawY = event.clientY - s.grabDY - rect.top;
     return {
       x: clampTo(rawX, -(anchorAbsX - 56), window.innerWidth - anchorAbsX - 56),
-      y: clampTo(rawY, -24, rect.height + 190),
+      y: clampTo(rawY, -560, rect.height + 200),
     };
   };
 
@@ -1682,7 +1752,6 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
     s.dragging = true;
     s.downX = event.clientX; s.downY = event.clientY;
     s.downAt = performance.now(); s.moved = 0;
-    // Remember where on the card the hand grabbed, relative to the clip.
     s.grabDX = event.clientX - (rect.left + rect.width / 2 + s.x);
     s.grabDY = event.clientY - (rect.top + s.y);
     const target = pointerTarget(event);
@@ -1713,7 +1782,6 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
     const quickTap = s.moved < 7 && performance.now() - s.downAt < 450;
     if (quickTap) flip();
     else if (reduced) { s.x = 0; s.y = restLength(); draw(); }
-    // Otherwise velocity simply carries over: throw it and it swings.
     event.currentTarget.releasePointerCapture?.(event.pointerId);
     draw();
   };
@@ -1722,39 +1790,42 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
   const status = i18n.lang === 'id' ? profile.status : (profile.statusEn || profile.status);
   const githubShort = profile.github.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const websiteShort = profile.website.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const strapText = 'H.';
-  const projects = [
-    { name: 'Netly', desc: i18n.lang === 'id' ? 'Simulator jaringan di HP' : 'Network simulator on phone' },
-    { name: 'Ramzy', desc: i18n.lang === 'id' ? 'RAM & fokus Android' : 'Android RAM & focus' },
-    { name: 'PKL SSR', desc: i18n.lang === 'id' ? 'Sistem PKL live' : 'Live internship system' },
-    { name: 'LensaREA', desc: i18n.lang === 'id' ? 'Alat developer AI' : 'AI developer tool' },
-  ];
 
   return (
     <div ref={stageRef} className="lanyard-stage" data-testid="lanyard-stage">
       <style>{`.lanyard-stage{position:relative;height:clamp(580px,calc(150vw + 40px),676px)}
-.lanyard-stage::before{content:"";position:absolute;inset:0;border:1px solid color-mix(in srgb,var(--color-on-surface) 13%,transparent);border-radius:2rem;background:linear-gradient(180deg,color-mix(in srgb,var(--color-on-surface) 4.5%,transparent),color-mix(in srgb,var(--color-on-surface) 1.5%,transparent))}
-.lanyard-anchor{position:absolute;top:-2px;left:50%;width:52px;height:10px;transform:translateX(-50%);border-radius:0 0 8px 8px;background:#141417;box-shadow:inset 0 -1px 0 rgba(255,255,255,.16);z-index:3}
 .lanyard-strap{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1}
-.lanyard-band{stroke:#141417;stroke-linecap:round}
-.lanyard-band-text{fill:rgba(255,255,255,.92);font:800 10px var(--font-space),sans-serif;letter-spacing:.02em}
-.lanyard-card{position:absolute;top:0;left:0;width:clamp(248px,72vw,302px);aspect-ratio:67/100;container-type:inline-size;cursor:grab;touch-action:pan-y;outline:none;will-change:transform;transform-origin:50% 0;user-select:none;-webkit-user-select:none}
+.lanyard-band{stroke:url(#lanyard-strap-grad);stroke-linecap:round;opacity:0}
+.lanyard-weave{stroke:url(#lanyard-weave-grad);stroke-linecap:round;stroke-dasharray:3 4;opacity:0}
+.lanyard-strap-edge{stroke:rgba(255,255,255,.13);stroke-width:1.4;opacity:0}
+.lanyard-strap-mark{position:absolute;top:0;left:0;z-index:2;pointer-events:none;font:900 13px/1 var(--font-space),sans-serif;letter-spacing:-.04em;color:rgba(255,255,255,.95);opacity:0;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.lanyard-strap-mark span{color:#b8e62e}
+.lanyard-shadow{position:absolute;left:50%;bottom:26px;width:250px;height:34px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(5,4,14,.85),transparent 68%);filter:blur(7px);pointer-events:none;z-index:0;opacity:0}
+.lanyard-card{position:absolute;top:0;left:0;width:clamp(248px,72vw,302px);aspect-ratio:67/100;container-type:inline-size;cursor:grab;touch-action:pan-y;outline:none;will-change:transform;transform-origin:50% 0;user-select:none;-webkit-user-select:none;perspective:1150px;opacity:0}
 .lanyard-card:active{cursor:grabbing}
-.lanyard-card:focus-visible{filter:drop-shadow(0 0 0 var(--color-active))}
-.lanyard-clip{position:absolute;top:-7.5cqw;left:50%;transform:translateX(-50%);z-index:4;display:flex;flex-direction:column;align-items:center}
-.lanyard-clip i{width:11cqw;height:6.4cqw;border-radius:1.6cqw;background:linear-gradient(160deg,#e9e9ed,#a7a7b0 55%,#dcdce1);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 1px 3px rgba(0,0,0,.28)}
-.lanyard-clip span{margin-top:-1.2cqw;width:7.6cqw;height:7.6cqw;border:1.7cqw solid #b9b9c1;border-radius:50%;box-shadow:inset 0 1px 1px rgba(255,255,255,.7),0 1px 2px rgba(0,0,0,.22)}
-.lanyard-flip{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .72s cubic-bezier(.2,.75,.25,1.12);transform:perspective(1000px) rotateX(var(--lanyard-tilt-x,0deg)) rotateY(var(--lanyard-tilt-y,0deg))}
-.lanyard-flip.is-flipped{transform:perspective(1000px) rotateX(var(--lanyard-tilt-x,0deg)) rotateY(calc(180deg + var(--lanyard-tilt-y,0deg)))}
+.lanyard-card:focus-visible{filter:drop-shadow(0 0 3px var(--color-active))}
+.lanyard-clip{position:absolute;top:-8.2cqw;left:50%;transform:translateX(-50%);z-index:4;display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.lanyard-clip i{position:relative;width:11.5cqw;height:6.6cqw;border-radius:1.7cqw;background:linear-gradient(165deg,#f2f2f5,#b9b9c2 38%,#8e8e99 62%,#d7d7de);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 2px rgba(0,0,0,.28),0 2px 5px rgba(0,0,0,.3)}
+.lanyard-clip i::before,.lanyard-clip i::after{content:"";position:absolute;top:50%;width:1.5cqw;height:1.5cqw;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f4f4f7,#7c7c87);transform:translateY(-50%)}
+.lanyard-clip i::before{left:1.6cqw}
+.lanyard-clip i::after{right:1.6cqw}
+.lanyard-clip span{margin-top:-1.4cqw;width:7.8cqw;height:7.8cqw;border:1.8cqw solid #a9a9b4;border-radius:50%;box-shadow:inset 0 1px 1px rgba(255,255,255,.75),inset 0 -1px 1px rgba(0,0,0,.3),0 2px 3px rgba(0,0,0,.25)}
+.lanyard-flip{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .72s cubic-bezier(.2,.75,.25,1.12);transform:rotateX(var(--lanyard-tilt-x,0deg)) rotateY(var(--lanyard-tilt-y,0deg))}
+.lanyard-flip.is-flipped{transform:rotateX(var(--lanyard-tilt-x,0deg)) rotateY(calc(180deg + var(--lanyard-tilt-y,0deg)))}
 .lanyard-flip.is-reduced{transition:none}
-.lanyard-face{position:absolute;inset:0;border:1px solid rgba(18,16,28,.09);border-radius:6.5cqw;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:0 30px 56px rgba(8,6,20,.34),0 8px 18px rgba(8,6,20,.2),inset 0 1px 0 rgba(255,255,255,.9);background:#fdfdfc;color:#17171c}
-.lanyard-front{display:flex;flex-direction:column;padding:5cqw 6cqw 5.5cqw}
-.lanyard-slot{width:17cqw;height:2.6cqw;margin:0 auto;border-radius:99px;background:#26262c;box-shadow:inset 0 1px 2px rgba(0,0,0,.65)}
+.lanyard-edge{position:absolute;inset:0;border-radius:6.5cqw;background:linear-gradient(100deg,#cfcfd6,#f4f4f6 45%,#b9b9c2)}
+.lanyard-edge.e1{transform:translateZ(2.5px)}
+.lanyard-edge.e2{transform:translateZ(0);background:linear-gradient(100deg,#b4b4be,#e2e2e7 45%,#9d9da8)}
+.lanyard-edge.e3{transform:translateZ(-2.5px);background:linear-gradient(100deg,#9a9aa5,#c9c9d1 45%,#83838f)}
+.lanyard-edge.e4{transform:translateZ(-5px);background:linear-gradient(100deg,#83838f,#b0b0ba 45%,#6f6f7b)}
+.lanyard-face{position:absolute;inset:0;border:1px solid rgba(18,16,28,.1);border-radius:6.5cqw;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:0 34px 60px rgba(8,6,20,.36),0 10px 20px rgba(8,6,20,.2),inset 0 1px 0 rgba(255,255,255,.95);background:linear-gradient(168deg,#ffffff,#f7f7f5 55%,#efefed);color:#17171c}
+.lanyard-front{display:flex;flex-direction:column;padding:5cqw 6cqw 5.5cqw;transform:translateZ(5px)}
+.lanyard-slot{width:17cqw;height:2.7cqw;margin:0 auto;border-radius:99px;background:linear-gradient(180deg,#17171c,#33333b);box-shadow:inset 0 2px 3px rgba(0,0,0,.8),0 1px 0 rgba(255,255,255,.85)}
 .lanyard-toprow{margin-top:3.6cqw;display:flex;align-items:center;justify-content:space-between}
-.lanyard-mark{font:900 8.5cqw/1 var(--font-space),sans-serif;letter-spacing:-.05em;color:rgba(23,23,28,.16)}
-.lanyard-mark span{color:rgba(125,57,235,.4)}
+.lanyard-mark{font:900 8.5cqw/1 var(--font-space),sans-serif;letter-spacing:-.05em;color:rgba(23,23,28,.15)}
+.lanyard-mark span{color:rgba(125,57,235,.38)}
 .lanyard-handle{font:600 clamp(10px,3.8cqw,12px) var(--font-manrope),sans-serif;color:rgba(23,23,28,.48)}
-.lanyard-photo{position:relative;margin-top:3.6cqw;flex:1 1 auto;min-height:36cqw;border-radius:4cqw;overflow:hidden;background:#ececef}
+.lanyard-photo{position:relative;margin-top:3.6cqw;flex:1 1 auto;min-height:36cqw;border-radius:4cqw;overflow:hidden;background:#ececef;box-shadow:inset 0 0 0 1px rgba(18,16,28,.06)}
 .lanyard-photo img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;filter:grayscale(1) contrast(1.06)}
 .lanyard-photo-empty{height:100%;display:grid;place-content:center;text-align:center;background:linear-gradient(165deg,#f4f4f6,#e3e3e8)}
 .lanyard-photo-empty span{font:900 26cqw/1 var(--font-space),sans-serif;letter-spacing:-.05em;color:rgba(23,23,28,.13)}
@@ -1763,34 +1834,44 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
 .lanyard-role{margin-top:1.5cqw;font:600 clamp(11px,4cqw,12.5px)/1.45 var(--font-manrope),sans-serif;color:rgba(23,23,28,.56)}
 .lanyard-front-foot{margin-top:4.4cqw;padding-top:3.8cqw;border-top:1px solid rgba(23,23,28,.09);display:flex;align-items:center;justify-content:space-between}
 .lanyard-status{display:inline-flex;align-items:center;gap:2cqw;font:700 clamp(9.5px,3.5cqw,11px) var(--font-manrope),sans-serif;color:rgba(23,23,28,.66);text-transform:capitalize}
-.lanyard-status i{width:2.3cqw;height:2.3cqw;border-radius:50%;background:#8fd40f;flex:none}
+.lanyard-status i{width:2.3cqw;height:2.3cqw;border-radius:50%;background:#8fd40f;flex:none;box-shadow:0 0 0 1.2cqw rgba(143,212,15,.18)}
 .lanyard-year{font:600 clamp(9.5px,3.5cqw,11px) var(--font-jet),monospace;letter-spacing:.14em;color:rgba(23,23,28,.4)}
-.lanyard-gloss{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent calc(var(--lanyard-gloss,50%) - 30%),rgba(255,255,255,.16) var(--lanyard-gloss,50%),transparent calc(var(--lanyard-gloss,50%) + 30%))}
-.lanyard-back{transform:rotateY(180deg);padding:6.5cqw 7cqw 6cqw;display:flex;flex-direction:column}
-.lanyard-back .lanyard-slot{margin:0 auto 5cqw}
-.lanyard-back-name{font:800 clamp(18px,7.2cqw,23px)/1.14 var(--font-space),sans-serif;letter-spacing:-.015em}
-.lanyard-back-role{margin-top:1.6cqw;font:600 clamp(11px,4cqw,12.5px)/1.45 var(--font-manrope),sans-serif;color:rgba(23,23,28,.56)}
-.lanyard-accent{margin-top:4.6cqw;width:11cqw;height:3px;border-radius:99px;background:#b8e62e}
-.lanyard-info{margin-top:4.6cqw;display:grid;gap:3.1cqw}
-.lanyard-info div{display:flex;align-items:baseline;justify-content:space-between;gap:5cqw}
+.lanyard-gloss{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent calc(var(--lanyard-gloss,50%) - 32%),rgba(255,255,255,.2) var(--lanyard-gloss,50%),transparent calc(var(--lanyard-gloss,50%) + 32%))}
+.lanyard-back{transform:rotateY(180deg) translateZ(5px);padding:6.5cqw 7.5cqw 6.5cqw;display:flex;flex-direction:column}
+.lanyard-back .lanyard-slot{margin:0 auto 6.5cqw}
+.lanyard-back-name{font:800 clamp(19px,7.6cqw,24px)/1.14 var(--font-space),sans-serif;letter-spacing:-.015em}
+.lanyard-back-role{margin-top:1.8cqw;font:600 clamp(11.5px,4.2cqw,13px)/1.5 var(--font-manrope),sans-serif;color:rgba(23,23,28,.56)}
+.lanyard-accent{margin-top:5.5cqw;width:11cqw;height:3px;border-radius:99px;background:#b8e62e}
+.lanyard-info{margin-top:6.5cqw;display:grid;gap:5.2cqw}
+.lanyard-info div{display:flex;align-items:baseline;justify-content:space-between;gap:5cqw;padding-bottom:4.4cqw;border-bottom:1px solid rgba(23,23,28,.07)}
+.lanyard-info div:last-child{border-bottom:none;padding-bottom:0}
 .lanyard-info dt{font:700 clamp(9px,3.3cqw,10px) var(--font-jet),monospace;letter-spacing:.18em;text-transform:uppercase;color:rgba(23,23,28,.42);flex:none}
-.lanyard-info dd{font:650 clamp(11px,4cqw,12.5px) var(--font-manrope),sans-serif;text-align:right;overflow-wrap:anywhere}
-.lanyard-back-label{margin-top:6cqw;font:700 clamp(9px,3.3cqw,10px) var(--font-jet),monospace;letter-spacing:.22em;text-transform:uppercase;color:rgba(23,23,28,.42)}
-.lanyard-projects{margin-top:3.4cqw;list-style:none;padding:0;display:grid}
-.lanyard-projects li{display:flex;align-items:baseline;justify-content:space-between;gap:5cqw;padding:2.7cqw 0;border-bottom:1px solid rgba(23,23,28,.08)}
-.lanyard-projects li:first-child{padding-top:0}
-.lanyard-projects strong{font:750 clamp(12.5px,4.7cqw,15px)/1.2 var(--font-space),sans-serif;flex:none}
-.lanyard-projects span{font:600 clamp(10px,3.7cqw,11.5px)/1.4 var(--font-manrope),sans-serif;color:rgba(23,23,28,.52);text-align:right}
-.lanyard-tech{margin-top:auto;padding-top:4.4cqw;font:600 clamp(10px,3.7cqw,11.5px)/1.6 var(--font-manrope),sans-serif;color:rgba(23,23,28,.55)}
-.lanyard-tech b{color:rgba(23,23,28,.85);font-weight:750}
-.lanyard-hint{position:absolute;bottom:14px;left:0;right:0;text-align:center;font:700 9.5px var(--font-jet),monospace;letter-spacing:.24em;color:var(--color-on-surface-variant);opacity:.55;pointer-events:none}
+.lanyard-info dd{font:650 clamp(11.5px,4.2cqw,13px) var(--font-manrope),sans-serif;text-align:right;overflow-wrap:anywhere}
+.lanyard-back-foot{margin-top:auto;padding-top:6cqw;display:flex;align-items:center;justify-content:space-between}
+.lanyard-back-foot .lanyard-mark{font-size:7cqw}
+.lanyard-back-foot span:last-child{font:600 clamp(10px,3.8cqw,12px) var(--font-manrope),sans-serif;color:rgba(23,23,28,.48)}
+.lanyard-back-watermark{position:absolute;right:-4cqw;bottom:9cqw;font:900 34cqw/1 var(--font-space),sans-serif;letter-spacing:-.06em;color:rgba(23,23,28,.045);pointer-events:none}
+.lanyard-hint{position:absolute;bottom:8px;left:0;right:0;text-align:center;font:700 9.5px var(--font-jet),monospace;letter-spacing:.24em;color:var(--color-on-surface-variant);opacity:.5;pointer-events:none}
 `}</style>
-      <div className="lanyard-anchor" aria-hidden="true" />
+      <div ref={shadowRef} className="lanyard-shadow" aria-hidden="true" />
       <svg className="lanyard-strap" aria-hidden="true">
-        <path ref={(n) => { strapRefs.current[0] = n; }} className="lanyard-band" fill="none" strokeWidth={17} />
-        <path id="lanyard-strap-path" ref={(n) => { strapRefs.current[1] = n; }} fill="none" stroke="none" />
-        <text className="lanyard-band-text"><textPath href="#lanyard-strap-path" startOffset="3.5%">{strapText}</textPath></text>
+        <defs>
+          <linearGradient id="lanyard-strap-grad" gradientUnits="userSpaceOnUse" x1="0" y1="-820" x2="0" y2="-90">
+            <stop offset="0" stopColor="#141417" stopOpacity="0" />
+            <stop offset="0.55" stopColor="#141417" stopOpacity="0.55" />
+            <stop offset="1" stopColor="#141417" stopOpacity="1" />
+          </linearGradient>
+          <linearGradient id="lanyard-weave-grad" gradientUnits="userSpaceOnUse" x1="0" y1="-820" x2="0" y2="-90">
+            <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="1" stopColor="#ffffff" stopOpacity="0.16" />
+          </linearGradient>
+        </defs>
+        <path ref={(n) => { strapRefs.current[0] = n; }} className="lanyard-band" fill="none" strokeWidth={19} />
+        <path ref={(n) => { strapRefs.current[1] = n; }} className="lanyard-weave" fill="none" strokeWidth={13} />
+        <path ref={(n) => { strapRefs.current[2] = n; }} className="lanyard-strap-edge" fill="none" transform="translate(-7.5 0)" />
+        <path ref={(n) => { strapRefs.current[3] = n; }} className="lanyard-strap-edge" fill="none" transform="translate(7.5 0)" />
       </svg>
+      <div ref={markRef} className="lanyard-strap-mark" aria-hidden="true">H<span>.</span></div>
       <div
         ref={cardRef}
         className="lanyard-card"
@@ -1809,17 +1890,21 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); flip(); }
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
             event.preventDefault();
-            if (!reduced) sim.current.vx += event.key === 'ArrowLeft' ? -340 : 340;
+            if (!reduced) sim.current.vx += event.key === 'ArrowLeft' ? -380 : 380;
           }
         }}
       >
         <div className="lanyard-clip" aria-hidden="true"><i /><span /></div>
         <div className={`lanyard-flip ${flipped ? 'is-flipped' : ''} ${reduced ? 'is-reduced' : ''}`}>
+          <span className="lanyard-edge e4" aria-hidden="true" />
+          <span className="lanyard-edge e3" aria-hidden="true" />
+          <span className="lanyard-edge e2" aria-hidden="true" />
+          <span className="lanyard-edge e1" aria-hidden="true" />
           <div className="lanyard-face lanyard-front">
             <div className="lanyard-slot" aria-hidden="true" />
             <div className="lanyard-toprow">
               <span className="lanyard-mark" aria-hidden="true">H<span>.</span></span>
-              <span className="lanyard-handle">@mhilmi.fa</span>
+              <span className="lanyard-handle">@mieeeg0reng_</span>
             </div>
             <div className="lanyard-photo">
               {profile.lanyardPhoto ? (
@@ -1847,15 +1932,13 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
               <div><dt>Status</dt><dd>{status}</dd></div>
               <div><dt>Web</dt><dd>{websiteShort}</dd></div>
               <div><dt>GitHub</dt><dd>{githubShort}</dd></div>
-              <div><dt>Instagram</dt><dd>@mhilmi.fa</dd></div>
+              <div><dt>Instagram</dt><dd>@mieeeg0reng_</dd></div>
             </dl>
-            <div className="lanyard-back-label">{i18n.lang === 'id' ? 'Proyek unggulan' : 'Featured work'}</div>
-            <ul className="lanyard-projects">
-              {projects.map((p) => (
-                <li key={p.name}><strong>{p.name}</strong><span>{p.desc}</span></li>
-              ))}
-            </ul>
-            <p className="lanyard-tech"><b>{i18n.lang === 'id' ? 'Tech utama' : 'Core tech'}</b> · Next.js · TypeScript · MikroTik · Docker · Linux · Supabase</p>
+            <span className="lanyard-back-watermark" aria-hidden="true">H.</span>
+            <div className="lanyard-back-foot">
+              <span className="lanyard-mark" aria-hidden="true">H<span>.</span></span>
+              <span>@mieeeg0reng_</span>
+            </div>
             <span className="lanyard-gloss" aria-hidden="true" />
           </div>
         </div>
