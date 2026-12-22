@@ -81,8 +81,15 @@ function CtaRow({ lang, compact = false }: { lang: string; compact?: boolean }) 
 
 /** Scene A copy: bare text column, hierarchy by type scale only. */
 function IntroCopy({ profile, lang }: { profile: Profile; lang: string }) {
+  const introIsEnglishDefault = profile.heroIntro.startsWith('I bridge infrastructure and code');
+  const introId = introIsEnglishDefault
+    ? 'Saya menjembatani infrastruktur dan kode untuk membangun pengalaman digital yang terasa ringan, bisa diandalkan, dan sedikit lebih menyenangkan.'
+    : profile.heroIntro;
+  const introEn = profile.heroIntroEn || (introIsEnglishDefault ? profile.heroIntro : '');
+  const statusId = profile.status === 'Open to work' ? 'Terbuka untuk kerja' : profile.status;
+  const statusEn = profile.statusEn || (profile.status === 'Open to work' ? 'Open to work' : '');
   return (
-    <div className="max-w-[560px]">
+    <div className="max-w-[600px]">
       <div className="hero-load flex flex-wrap items-center gap-x-4 gap-y-3" style={{ animationDelay: '0ms' }}>
         <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 backdrop-blur-sm">
           <span className="relative flex h-2 w-2">
@@ -90,16 +97,16 @@ function IntroCopy({ profile, lang }: { profile: Profile; lang: string }) {
             <span className="relative inline-flex h-2 w-2 rounded-full bg-[#c6ff33]" />
           </span>
           <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/85">
-            <LocText idText={profile.status} enText={profile.statusEn} lang={lang} />
+            <LocText idText={statusId} enText={statusEn} lang={lang} />
           </span>
         </span>
-        <span className="font-mono text-xs font-bold uppercase tracking-[0.18em] text-[#c6ff33]">
-          {profile.name} · {profile.locationShort}
+        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#c6ff33] sm:text-xs">
+          {profile.shortName || profile.name} · {profile.locationShort}
         </span>
       </div>
 
       <h1
-        className="hero-load mt-6 font-display text-[clamp(40px,5.4vw,88px)] font-black leading-[1.02] tracking-[-0.03em] text-white"
+        className="hero-load mt-5 font-display text-[clamp(32px,4.6vw,64px)] font-black leading-[1.06] tracking-[-0.03em] text-white [text-wrap:balance]"
         style={{ animationDelay: '70ms' }}
       >
         {lang === 'id' ? (
@@ -123,15 +130,15 @@ function IntroCopy({ profile, lang }: { profile: Profile; lang: string }) {
         )}
       </h1>
 
-      <p className="hero-load mt-5 font-display text-xl font-medium text-white/90 sm:text-2xl" style={{ animationDelay: '140ms' }}>
+      <p className="hero-load mt-4 font-display text-lg font-medium text-white/90 sm:text-xl" style={{ animationDelay: '140ms' }}>
         <LocText idText={profile.primaryRole} enText={profile.primaryRoleEn} lang={lang} />
       </p>
 
-      <p className="hero-load mt-4 line-clamp-2 max-w-[46ch] text-base leading-relaxed text-white/75" style={{ animationDelay: '210ms' }}>
-        <LocText idText={profile.heroIntro} enText={profile.heroIntroEn} lang={lang} />
+      <p className="hero-load mt-3 max-w-[48ch] text-[15px] leading-relaxed text-white/80 sm:text-base" style={{ animationDelay: '210ms' }}>
+        <LocText idText={introId} enText={introEn} lang={lang} />
       </p>
 
-      <div className="hero-load mt-8" style={{ animationDelay: '280ms' }}>
+      <div className="hero-load mt-7" style={{ animationDelay: '280ms' }}>
         <CtaRow lang={lang} />
       </div>
     </div>
@@ -346,8 +353,8 @@ export default function ScrollHero({ reduced, profile, lang }: { reduced: boolea
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={frameSrc(0)} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <div className="hero-scrim" aria-hidden="true" />
-          <div className="relative mx-auto grid w-full max-w-[1280px] grid-cols-12 px-[clamp(20px,5vw,80px)] py-24">
-            <div className="col-span-12 lg:col-span-5">
+          <div className="relative mx-auto grid w-full max-w-[1280px] grid-cols-12 px-[clamp(20px,5vw,80px)] pb-20 pt-28 lg:py-24">
+            <div className="col-span-12 lg:col-span-6">
               <IntroCopy profile={profile} lang={lang} />
             </div>
           </div>
@@ -377,8 +384,8 @@ export default function ScrollHero({ reduced, profile, lang }: { reduced: boolea
           />
 
           <div ref={introRef} className="absolute inset-0">
-            <div className="mx-auto grid h-full w-full max-w-[1280px] grid-cols-12 items-end px-[clamp(20px,5vw,80px)] pb-28 lg:items-center lg:pb-0">
-              <div className="col-span-12 lg:col-span-5">
+            <div className="mx-auto grid h-full w-full max-w-[1280px] grid-cols-12 items-end px-[clamp(20px,5vw,80px)] pb-16 pt-24 sm:pb-20 lg:items-center lg:pb-10 lg:pt-24">
+              <div className="col-span-12 lg:col-span-6">
                 <IntroCopy profile={profile} lang={lang} />
               </div>
             </div>
@@ -394,7 +401,7 @@ export default function ScrollHero({ reduced, profile, lang }: { reduced: boolea
 
           <div
             ref={hintRef}
-            className="pointer-events-none absolute bottom-8 left-[clamp(20px,5vw,80px)] hidden items-center gap-3 text-white/75 sm:flex"
+            className="pointer-events-none absolute bottom-7 left-[clamp(20px,5vw,80px)] hidden items-center gap-3 text-white/85 lg:flex"
           >
             <span className="font-mono text-[10px] font-bold uppercase tracking-[0.32em]">
               <LocText idText="Scroll untuk masuk" enText="Scroll to enter" lang={lang} />

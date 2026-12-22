@@ -56,7 +56,7 @@ const SKILLS = [
 
 const STATS = [
   { to: 6, suffix: '+', label: 'Years in IT' },
-  { to: 2, suffix: '+', label: 'Projects shipped' },
+  { to: 15, suffix: '+', label: 'Projects shipped' },
   { to: 14, suffix: '+', label: 'Technologies' },
   { to: 24, suffix: '/7', label: 'Support uptime' },
 ];
@@ -973,9 +973,9 @@ function SectionHeading({
  *  overrides region detection and is remembered on the visitor's device. */
 function LangButton({ i18n }: { i18n: I18n }) {
   const [open, setOpen] = useState(false);
-  const current = i18n.choice === 'auto'
-    ? i18n.tx('lang.auto')
-    : (LANG_OPTIONS.find((o) => o.code === i18n.choice)?.label ?? i18n.choice);
+  // Compact code in the pill (full names live in the dropdown) so the nav
+  // never squeezes the CTA into wrapping, in any language.
+  const current = (i18n.choice === 'auto' ? i18n.lang : i18n.choice).toUpperCase();
   const pick = (value: string) => {
     i18n.setChoice(value);
     setOpen(false);
@@ -988,14 +988,14 @@ function LangButton({ i18n }: { i18n: I18n }) {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label="Change language"
-        className="flex h-10 items-center gap-2 rounded-full border border-line-strong px-3 text-sm text-on-surface-variant transition-colors hover:text-cotton"
+        className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-xs font-bold tracking-wide text-on-surface-variant transition-colors hover:text-cotton"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="M3 12h18" />
           <path d="M12 3c2.5 2.6 3.9 5.7 3.9 9S14.5 18.4 12 21c-2.5-2.6-3.9-5.7-3.9-9S9.5 5.6 12 3Z" />
         </svg>
-        <span className="hidden max-w-[7.5rem] truncate sm:inline">{current}</span>
+        <span>{current}</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
@@ -1096,7 +1096,7 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
   const mainLinks = NAV.filter((n) => MAIN_HREFS.includes(n.href));
   const moreLinks = NAV.filter((n) => !MAIN_HREFS.includes(n.href));
   const linkCls = (href: string) =>
-    `rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
+    `inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-2.5 py-2 text-[13px] font-medium transition-colors xl:px-3.5 xl:text-sm ${
       active === href.slice(1) ? 'bg-white/10 text-cotton' : 'text-on-surface-variant hover:bg-white/5 hover:text-cotton'
     }`;
 
@@ -1109,18 +1109,18 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
         }`}
       >
         <div
-          className={`flex h-14 w-full max-w-[920px] items-center gap-2 rounded-full border border-white/10 bg-surface/70 px-3 backdrop-blur-[16px] transition-shadow duration-500 ${
+          className={`flex h-14 w-full max-w-[1060px] items-center gap-1.5 rounded-full border border-white/10 bg-surface/70 px-2.5 backdrop-blur-[16px] transition-shadow duration-500 ${
             scrolled ? 'shadow-[0_22px_55px_-18px_rgba(0,0,0,0.7)]' : 'shadow-[0_14px_40px_-18px_rgba(0,0,0,0.55)]'
           }`}
         >
-          <a href="#top" className="brand-badge font-display font-black text-lg text-ink tracking-tight">
+          <a href="#top" className="brand-badge shrink-0 font-display font-black text-lg text-ink tracking-tight">
             hilmi<span>.</span>
-            <span className="hidden sm:inline font-mono text-[10px] font-normal text-on-surface-variant/60 ml-2">
+            <span className="hidden xl:inline font-mono text-[10px] font-normal text-on-surface-variant/60 ml-2">
               my.id
             </span>
           </a>
 
-          <nav className="mx-auto hidden items-center gap-1 lg:flex" aria-label="Primary">
+          <nav className="mx-auto hidden items-center gap-0.5 lg:flex" aria-label="Primary">
             {mainLinks.map((item) => (
               <a key={item.href} href={item.href} className={linkCls(item.href)}>
                 {i18n.tx(item.key)}
@@ -1162,18 +1162,18 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
             </div>
           </nav>
 
-          <div className="flex items-center gap-2 ml-auto lg:ml-0">
+          <div className="flex shrink-0 items-center gap-1.5 ml-auto lg:ml-0">
             <LangButton i18n={i18n} />
             <button
               onClick={onToggle}
               aria-label="Toggle color theme"
-              className="w-10 h-10 rounded-full border border-line-strong flex items-center justify-center text-on-surface-variant hover:text-primary-container hover:border-primary-container/50 transition-colors"
+              className="h-11 w-11 shrink-0 rounded-full border border-line-strong flex items-center justify-center text-on-surface-variant hover:text-primary-container hover:border-primary-container/50 transition-colors"
             >
               {theme === 'dark' ? <SunIcon className="w-4.5 h-4.5" /> : <MoonIcon className="w-4.5 h-4.5" />}
             </button>
             <a
               href="#contact"
-              className="inline-flex h-10 items-center gap-2 rounded-full border-2 border-ink bg-yellow text-ink px-4 text-sm font-black shadow-[3px_4px_0_var(--color-ink)] hover:-translate-y-0.5 transition-transform"
+              className="hidden h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border-2 border-ink bg-yellow text-ink px-4 text-sm font-black shadow-[3px_4px_0_var(--color-ink)] transition-transform hover:-translate-y-0.5 min-[480px]:inline-flex"
             >
               <LocText idText="Rekrut saya" enText="Hire me" lang={i18n.lang} />
             </a>
@@ -1181,7 +1181,7 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
               onClick={() => setOpen(true)}
               aria-label="Open menu"
               aria-expanded={open}
-              className="lg:hidden w-10 h-10 rounded-full border border-line-strong flex items-center justify-center text-on-surface-variant"
+              className="lg:hidden h-11 w-11 shrink-0 rounded-full border border-line-strong flex items-center justify-center text-on-surface-variant"
             >
               <MenuIcon className="w-5 h-5" />
             </button>
@@ -1648,6 +1648,128 @@ function Certificates({ i18n }: { i18n: I18n }) {
   );
 }
 
+type GithubProject = {
+  slug: string;
+  title: string;
+  category: { id: string; en: string };
+  desc: { id: string; en: string };
+  note?: { id: string; en: string };
+  tech: string[];
+  github: string;
+  live?: string;
+};
+
+/* Every project built with Muse AI that has a public GitHub repo.
+   Preview images live in /public/projects/<slug>.webp (real screenshots). */
+const GITHUB_PROJECTS: GithubProject[] = [
+  {
+    slug: 'ramzy', title: 'Ramzy',
+    category: { id: 'Aplikasi Android', en: 'Android App' },
+    desc: { id: 'Manajer RAM & mode fokus untuk HP Android RAM kecil. Tanpa iklan/tracker, semua proses di perangkat.', en: 'RAM manager & focus mode for low-RAM Android phones. No ads or trackers, everything on-device.' },
+    tech: ['Java', 'Android', 'Shizuku'],
+    github: 'https://github.com/MHFADev/ramzy', live: 'https://ramzyapp.vercel.app',
+  },
+  {
+    slug: 'netly', title: 'Netly',
+    category: { id: 'Simulator Jaringan', en: 'Network Simulator' },
+    desc: { id: 'Simulator jaringan gaya Packet Tracer di Android untuk siswa tanpa laptop: topologi sentuh + CLI perangkat.', en: 'Packet Tracer-style network simulator on Android for students without a laptop: touch topology + device CLI.' },
+    note: { id: 'Repo publik = harness tes emulator/build; source utama tidak di repo ini.', en: 'Public repo = emulator/build test harness; the main source is not in this repo.' },
+    tech: ['Kotlin', 'Android', 'GitHub Actions'],
+    github: 'https://github.com/MHFADev/netly-emu-test',
+  },
+  {
+    slug: 'lensa-rea', title: 'LensaREA',
+    category: { id: 'Alat Developer', en: 'Developer Tool' },
+    desc: { id: 'Gerbang pre-token anti-BLA untuk REA: scan, clean, dan verify artefak lokal sebelum token AI terbuang.', en: 'Pre-token anti-BLA gate for REA: scan, clean, and verify artifacts locally before AI tokens are spent.' },
+    tech: ['Node.js', 'JavaScript', 'CLI', 'MCP'],
+    github: 'https://github.com/MHFADev/lensa-rea', live: 'https://www.npmjs.com/package/lensa-rea',
+  },
+  {
+    slug: 'opencode-termux', title: 'OpenCode v1.19.5 Termux',
+    category: { id: 'Termux / Android', en: 'Termux / Android' },
+    desc: { id: 'OpenCode v1.19.5 native Bionic aarch64 di Termux original, tanpa root/PRoot, install satu perintah.', en: 'OpenCode v1.19.5 running natively (Bionic aarch64) in stock Termux, no root/PRoot, one-command install.' },
+    tech: ['Termux', 'Bionic', 'Shell'],
+    github: 'https://github.com/MHFADev/opencode-v1.19.5-termux',
+  },
+  {
+    slug: 'vyrja-classroom', title: 'Vyrja Classroom',
+    category: { id: 'Lab Komputer', en: 'Computer Lab' },
+    desc: { id: 'Manajemen lab komputer: monitor dan kontrol PC siswa dari meja guru, fork Veyon yang disesuaikan.', en: 'Computer-lab management: monitor and control student PCs from the teacher desk, a tailored Veyon fork.' },
+    tech: ['C++', 'Qt'],
+    github: 'https://github.com/MHFADev/vyrja-class',
+  },
+  {
+    slug: 'politeknik-ssr', title: 'Politeknik SSR PKL System',
+    category: { id: 'Sistem Web', en: 'Web System' },
+    desc: { id: 'Sistem PKL Politeknik SSR: absensi, logbook, pengajuan izin, dan approval dalam satu web.', en: 'Internship (PKL) system for Politeknik SSR: attendance, logbooks, leave requests, and approvals in one web app.' },
+    tech: ['Next.js', 'Supabase', 'PostgreSQL'],
+    github: 'https://github.com/MHFADev/PoliteknikSSR', live: 'https://pkl.politeknikssr.web.id',
+  },
+  {
+    slug: 'umkm-kemayoran', title: 'UMKM Kemayoran E-Catalog',
+    category: { id: 'Katalog Digital', en: 'Digital Catalog' },
+    desc: { id: 'Katalog digital UMKM Kemayoran, Bogor: produk & penjual lokal, panel admin, komentar termoderasi.', en: 'Digital catalog for UMKM in Kemayoran, Bogor: local products & sellers, admin panel, moderated comments.' },
+    tech: ['Next.js', 'Supabase', 'Vercel'],
+    github: 'https://github.com/MHFADev/E-catalog', live: 'https://umkmkemayoran.com',
+  },
+  {
+    slug: 'aetheria-pixels', title: 'Aetheria Pixels',
+    category: { id: 'Game Browser', en: 'Browser Game' },
+    desc: { id: 'Game pixel endless wilds di browser: biome, boss, skill, dan crafting, tanpa install.', en: 'Endless-wilds pixel game in the browser: biomes, bosses, skills, and crafting, no install needed.' },
+    tech: ['JavaScript', 'Canvas', 'Web Audio'],
+    github: 'https://github.com/MHFADev/porto', live: 'https://gitcdn.link/cdn/MHFADev/porto/main/index.html',
+  },
+  {
+    slug: 'new-porto', title: 'New-porto',
+    category: { id: 'Portofolio', en: 'Portfolio' },
+    desc: { id: 'Portofolio ini sendiri: hero scroll-scrubbed, auto-translate ID/EN, dan panel admin.', en: 'This portfolio itself: scroll-scrubbed hero, ID/EN auto-translation, and an admin panel.' },
+    tech: ['Next.js', 'TypeScript', 'Tailwind'],
+    github: 'https://github.com/MHFADev/New-porto', live: 'https://www.mhilmi.my.id',
+  },
+  {
+    slug: 'ramzy-landing', title: 'Ramzy Landing',
+    category: { id: 'Landing Page', en: 'Landing Page' },
+    desc: { id: 'Landing resmi Ramzy: fitur, cara kerja, screenshot, dan unduhan APK.', en: "Ramzy's official landing page: features, how it works, screenshots, and the APK download." },
+    tech: ['React', 'TypeScript', 'Vite'],
+    github: 'https://github.com/MHFADev/ramzy-landing', live: 'https://ramzyapp.vercel.app',
+  },
+  {
+    slug: 'handtracking-ar', title: 'HandTracking AR',
+    category: { id: 'Computer Vision', en: 'Computer Vision' },
+    desc: { id: 'Kamera AR hand-tracking real-time dengan 11 filter cyberpunk dan kontrol gestur via MediaPipe.', en: 'Real-time hand-tracking AR camera with 11 cyberpunk filters and gesture controls, powered by MediaPipe.' },
+    tech: ['Python', 'MediaPipe', 'OpenCV'],
+    github: 'https://github.com/MHFADev/HandTracking',
+  },
+  {
+    slug: 'smartsort-cli', title: 'SmartSort CLI',
+    category: { id: 'Alat CLI', en: 'CLI Tool' },
+    desc: { id: 'CLI offline untuk organize, analyze, dan clean file: smart sorting + deteksi duplikat SHA256.', en: 'Offline CLI to organize, analyze, and clean files: smart sorting + SHA256 duplicate detection.' },
+    tech: ['TypeScript', 'Node.js', 'CLI'],
+    github: 'https://github.com/MHFADev/smartsort-cli',
+  },
+  {
+    slug: 'labstock', title: 'LabStock',
+    category: { id: 'Aplikasi Web', en: 'Web App' },
+    desc: { id: 'Inventory sekolah & perusahaan dengan data multi-organisasi.', en: 'Inventory management for schools and companies with multi-organization data.' },
+    tech: ['Next.js', 'TypeScript'],
+    github: 'https://github.com/MHFADev/LabStock',
+  },
+  {
+    slug: 'lingkoraq', title: 'Lingkoraq',
+    category: { id: 'Platform Web', en: 'Web Platform' },
+    desc: { id: 'Platform bio-link dengan editor hybrid visual/code (Monaco), GitHub CDN, dan Supabase.', en: 'Bio-link platform with a hybrid visual/code editor (Monaco), GitHub CDN, and Supabase.' },
+    tech: ['Next.js', 'TypeScript', 'Supabase', 'Monaco'],
+    github: 'https://github.com/MHFADev/Lingkoraq', live: 'https://lingkoraq.vercel.app',
+  },
+  {
+    slug: 'github-profile', title: 'GitHub Profile README',
+    category: { id: 'Profil GitHub', en: 'GitHub Profile' },
+    desc: { id: 'README profil GitHub animasi/interaktif: SVG custom dan badge data live.', en: 'Animated, interactive GitHub profile README: custom SVG and live-data badges.' },
+    tech: ['SVG', 'GitHub Actions', 'Markdown'],
+    github: 'https://github.com/MHFADev/MHFADev', live: 'https://github.com/MHFADev',
+  },
+];
+
 function Projects({ i18n }: { i18n: I18n }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -1767,6 +1889,86 @@ function Projects({ i18n }: { i18n: I18n }) {
             </div>
           </Reveal>
         )}
+      </div>
+
+      <div className="mt-28 sm:mt-36">
+        <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-on-surface-variant/70 uppercase">
+              <LocText idText="Semua proyek GitHub" enText="All GitHub projects" lang={i18n.lang} />
+            </p>
+            <h3 className="mt-2 font-display text-3xl font-black tracking-[-0.035em] text-cotton sm:text-4xl">
+              <LocText idText="Proyek GitHub" enText="GitHub projects" lang={i18n.lang} />
+            </h3>
+          </div>
+          <p className="max-w-md text-base leading-relaxed text-on-surface-variant/90">
+            <LocText
+              idText="Semua proyek yang pernah saya bangun bareng Muse AI dan punya repo GitHub publik — aplikasi, web, game, sampai alat CLI. Klik GitHub untuk source-nya, Live untuk versi jalan."
+              enText="Every project I have built with Muse AI that has a public GitHub repo — apps, websites, a game, and CLI tools. GitHub for the source, Live for the running version."
+              lang={i18n.lang}
+            />
+          </p>
+        </div>
+
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {GITHUB_PROJECTS.map((p, i) => (
+            <Reveal key={p.slug} delay={(i % 3) * 80} className="h-full">
+              <article className="group flex h-full flex-col overflow-hidden rounded-[1.5rem] border-[3px] border-ink bg-surface-container/80 shadow-[7px_8px_0_var(--color-ink)]">
+                <div className="relative aspect-[16/10] overflow-hidden border-b-[3px] border-ink bg-surface-container">
+                  <Image
+                    src={`/projects/${p.slug}.webp`}
+                    alt={`${p.title} preview`}
+                    width={1280}
+                    height={800}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+                  />
+                </div>
+                <div className="flex flex-1 flex-col p-5 sm:p-6">
+                  <p className="font-mono text-[10px] font-bold tracking-[.18em] text-cyan uppercase">
+                    {String(i + 1).padStart(2, '0')} · <LocText idText={p.category.id} enText={p.category.en} lang={i18n.lang} />
+                  </p>
+                  <h4 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton">{p.title}</h4>
+                  <p className="mt-3 text-sm leading-relaxed text-on-surface-variant">
+                    <LocText idText={p.desc.id} enText={p.desc.en} lang={i18n.lang} />
+                  </p>
+                  {p.note ? (
+                    <p className="mt-2 font-mono text-[11px] leading-relaxed text-on-surface-variant/70">
+                      <LocText idText={p.note.id} enText={p.note.en} lang={i18n.lang} />
+                    </p>
+                  ) : null}
+                  <div className="mt-4 flex flex-wrap gap-2" aria-label={`${p.title} technology stack`}>
+                    {p.tech.map((t) => (
+                      <span key={t} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-auto flex flex-wrap gap-3 pt-6">
+                    <a
+                      href={p.github}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-11 items-center rounded-full border-2 border-ink bg-cotton px-4 py-2 text-xs font-black text-surface shadow-[3px_4px_0_var(--color-ink)] transition-transform hover:-translate-y-0.5"
+                    >
+                      GitHub ↗
+                    </a>
+                    {p.live ? (
+                      <a
+                        href={p.live}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-11 items-center rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton transition-colors hover:border-cyan hover:text-cyan"
+                      >
+                        Live ↗
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              </article>
+            </Reveal>
+          ))}
+        </div>
       </div>
     </section>
   );
