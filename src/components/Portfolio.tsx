@@ -2429,6 +2429,9 @@ const CABLE_NODES = [
   { x: 208, y: 118 }, { x: 116, y: 288 }, { x: 402, y: 392 },
   { x: 490, y: 542 }, { x: 152, y: 676 }, { x: 254, y: 838 },
 ];
+/* Fraction of total cable length where the current tip reaches each
+   node (measured along the bezier), used to auto-open its card. */
+const CABLE_NODE_AT = [0.128, 0.239, 0.412, 0.521, 0.725, 0.855];
 
 function MagicBento({ i18n }: { i18n: I18n }) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -2436,8 +2439,23 @@ function MagicBento({ i18n }: { i18n: I18n }) {
   const tipRef = useRef<SVGCircleElement>(null);
   const reduced = useReducedMotion();
   const [active, setActive] = useState(0);
+  const [leaving, setLeaving] = useState<number | null>(null);
   const [progress, setProgress] = useState(0);
-  const shownProgress = reduced ? 1 : progress;
+  /* The current chases scroll with a heavy lag so travelling the cable
+     feels like a journey; the glowing tip (and auto-open) follows this
+     smoothed value, not the raw scroll position. */
+  const [flow, setFlow] = useState(0);
+  const activeRef = useRef(0);
+  const manualAtRef = useRef<number | null>(null);
+  const shownProgress = reduced ? 1 : flow;
+  const effectiveFlow = reduced ? progress : flow;
+
+  const openCard = (next: number) => {
+    if (next === activeRef.current) return;
+    setLeaving(activeRef.current);
+    activeRef.current = next;
+    setActive(next);
+  };
 
   const cards: BentoCard[] = [
     {
@@ -2542,7 +2560,6 @@ function MagicBento({ i18n }: { i18n: I18n }) {
 
   // Scroll progress through the cable stage drives the lime current.
   useEffect(() => {
-    if (reduced) return;
     let raf = 0;
     let ticking = false;
     const update = () => {
@@ -2552,7 +2569,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight || 800;
       const p = clamp01((vh * 0.82 - rect.top) / Math.max(1, rect.height * 0.92));
-      setProgress((prev) => (Math.abs(prev - p) > 0.002 ? p : prev));
+      setProgress((prev) => (Math.abs(prev - p) > 0.001 ? p : prev));
     };
     const onScroll = () => {
       if (!ticking) { ticking = true; raf = requestAnimationFrame(update); }
@@ -2565,7 +2582,51 @@ function MagicBento({ i18n }: { i18n: I18n }) {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
-  }, [reduced]);
+  }, []);
+
+  // Heavy smoothing: the current (and its glowing tail) trails scroll.
+  useEffect(() => {
+    if (reduced) return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(100, now - last);
+      last = now;
+      let settled = false;
+      setFlow((prev) => {
+        const next = prev + (progress - prev) * (1 - Math.exp(-dt / 320));
+        if (Math.abs(progress - next) < 0.0006) { settled = true; return progress; }
+        return next;
+      });
+      if (!settled) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [progress, reduced]);
+
+  /* Auto-open: whichever node the current tip last reached owns the
+     card. Hysteresis on the way back up stops flicker at a boundary,
+     and a manual tap holds until scroll has moved on meaningfully. */
+  useEffect(() => {
+    const manualAt = manualAtRef.current;
+    if (manualAt !== null) {
+      if (Math.abs(progress - manualAt) < 0.075) return;
+      manualAtRef.current = null;
+    }
+    let next = 0;
+    for (let i = 0; i < CABLE_NODE_AT.length; i += 1) {
+      if (effectiveFlow >= CABLE_NODE_AT[i] - 0.004) next = i;
+    }
+    if (next < activeRef.current && effectiveFlow > CABLE_NODE_AT[activeRef.current] - 0.03) return;
+    openCard(next);
+  }, [effectiveFlow, progress]);
+
+  // The outgoing card layer unmounts once its exit has played.
+  useEffect(() => {
+    if (leaving === null) return;
+    const t = window.setTimeout(() => setLeaving(null), reduced ? 0 : 620);
+    return () => window.clearTimeout(t);
+  }, [leaving, reduced]);
 
   // Glowing tip rides the head of the current.
   useEffect(() => {
@@ -2579,7 +2640,60 @@ function MagicBento({ i18n }: { i18n: I18n }) {
     tip.style.opacity = shownProgress > 0.01 && shownProgress < 0.995 ? '1' : '0';
   }, [shownProgress]);
 
-  const card = cards[active];
+  const renderCardBody = (cardData: BentoCard, index: number, entering: boolean) => (
+    <>
+      <span aria-hidden="true" className={`block h-2.5 border-b-[3px] border-ink ${index % 2 ? 'bg-yellow' : 'bg-pink'}`} />
+      <div className="p-6 sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element -- local generated skill icon */}
+          <img src={cardData.img} alt="" draggable={false} style={entering ? { animationDelay: '0.05s' } : undefined} className="skill-card-icon h-24 w-24 scale-110 object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]" />
+          <span aria-hidden="true" className="font-display text-4xl font-black tracking-[-.08em] text-cotton/10">
+            {String(index + 1).padStart(2, '0')}
+          </span>
+        </div>
+        <p style={entering ? { animationDelay: '0.22s' } : undefined} className="skill-card-rise mt-4 font-mono text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
+          <LocText idText={cardData.label.id} enText={cardData.label.en} lang={i18n.lang} />
+        </p>
+        <h3 style={entering ? { animationDelay: '0.34s' } : undefined} className="skill-card-rise mt-2 font-display text-2xl font-black tracking-tight text-cotton">
+          <LocText idText={cardData.title.id} enText={cardData.title.en} lang={i18n.lang} />
+        </h3>
+        <p style={entering ? { animationDelay: '0.46s' } : undefined} className="skill-card-rise mt-3 text-sm leading-relaxed text-on-surface-variant">
+          <LocText idText={cardData.desc.id} enText={cardData.desc.en} lang={i18n.lang} />
+        </p>
+        {cardData.items ? (
+          <ul className="mt-5 grid gap-x-5 gap-y-2.5">
+            {cardData.items.map((item, itemIndex) => (
+              <li key={typeof item === 'string' ? item : item.en} style={entering ? { animationDelay: `${0.56 + itemIndex * 0.09}s` } : undefined} className="skill-card-rise flex items-center gap-2.5 text-sm text-on-surface-variant">
+                <CheckIcon className="h-4 w-4 shrink-0 text-primary-container" />
+                <span>{typeof item === 'string' ? item : <LocText idText={item.id} enText={item.en} lang={i18n.lang} />}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div style={entering ? { animationDelay: '0.78s' } : undefined} className="skill-card-rise mt-6 flex flex-wrap gap-2">
+          {cardData.chips.map((chip) => (
+            <span key={chip} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
+              {chip}
+            </span>
+          ))}
+        </div>
+        {cardData.link ? (
+          <a
+            href={cardData.link.href}
+            {...(cardData.link.external ? { target: '_blank', rel: 'noreferrer' } : {})}
+            className="mt-5 inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+          >
+            <LocText idText={cardData.link.label.id} enText={cardData.link.label.en} lang={i18n.lang} /> ↗
+          </a>
+        ) : null}
+        <p className="mt-6 font-mono text-[10px] font-bold uppercase tracking-[.18em] text-on-surface-variant/60">
+          <LocText idText="Gulir mengikuti kabel, atau ketuk icon-nya" enText="Scroll along the cable, or tap an icon" lang={i18n.lang} />
+        </p>
+      </div>
+      
+    </>
+  );
+
 
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10">
@@ -2639,8 +2753,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
 
         {cards.map((node, i) => {
           const at = CABLE_NODES[i];
-          const nodeProgress = (i + 0.55) / cards.length;
-          const lit = shownProgress >= nodeProgress - 0.09;
+          const lit = effectiveFlow >= CABLE_NODE_AT[i] - 0.02;
           const isActive = active === i;
           return (
             <button
@@ -2649,7 +2762,7 @@ function MagicBento({ i18n }: { i18n: I18n }) {
               data-testid={`skill-node-${node.key}`}
               aria-pressed={isActive}
               aria-label={i18n.lang === 'id' ? node.title.id : node.title.en}
-              onClick={() => setActive(i)}
+              onClick={() => { manualAtRef.current = progress; openCard(i); }}
               className="group absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 outline-none"
               style={{ left: `${(at.x / 600) * 100}%`, top: `${(at.y / 1000) * 100}%` }}
             >
@@ -2662,6 +2775,9 @@ function MagicBento({ i18n }: { i18n: I18n }) {
                       : 'border-line-strong bg-surface-container/70 opacity-75 saturate-[0.55] group-hover:scale-105 group-hover:opacity-100'
                 } group-focus-visible:ring-4 group-focus-visible:ring-[#c6ff33]`}
               >
+                {isActive && !reduced ? (
+                  <span key={`pulse-${active}`} aria-hidden="true" className="skill-node-pulse pointer-events-none absolute inset-0 rounded-full border-[3px] border-[#c6ff33]" />
+                ) : null}
                 {/* eslint-disable-next-line @next/next/no-img-element -- local generated skill icon */}
                 <img src={node.img} alt="" draggable={false} loading="lazy" className="max-h-full max-w-full scale-[1.18] object-contain" />
                 <span
@@ -2684,57 +2800,16 @@ function MagicBento({ i18n }: { i18n: I18n }) {
       </div>
 
       <article
-        key={card.key}
         data-testid="skill-card"
-        className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md [animation:image-arrive_.35s_ease_both] motion-reduce:[animation:none] lg:sticky lg:top-28"
+        className="relative min-h-[560px] overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md sm:min-h-[600px] lg:sticky lg:top-28"
       >
-        <span aria-hidden="true" className={`block h-2.5 border-b-[3px] border-ink ${active % 2 ? 'bg-yellow' : 'bg-pink'}`} />
-        <div className="p-6 sm:p-7">
-          <div className="flex items-start justify-between gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element -- local generated skill icon */}
-            <img src={card.img} alt="" draggable={false} className="h-24 w-24 scale-110 object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]" />
-            <span aria-hidden="true" className="font-display text-4xl font-black tracking-[-.08em] text-cotton/10">
-              {String(active + 1).padStart(2, '0')}
-            </span>
+        {leaving !== null && leaving !== active ? (
+          <div key={`leaving-${cards[leaving].key}`} aria-hidden="true" className="skill-card-leave pointer-events-none absolute inset-0">
+            {renderCardBody(cards[leaving], leaving, false)}
           </div>
-          <p className="mt-4 font-mono text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
-            <LocText idText={card.label.id} enText={card.label.en} lang={i18n.lang} />
-          </p>
-          <h3 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton">
-            <LocText idText={card.title.id} enText={card.title.en} lang={i18n.lang} />
-          </h3>
-          <p className="mt-3 text-sm leading-relaxed text-on-surface-variant">
-            <LocText idText={card.desc.id} enText={card.desc.en} lang={i18n.lang} />
-          </p>
-          {card.items ? (
-            <ul className="mt-5 grid gap-x-5 gap-y-2.5">
-              {card.items.map((item) => (
-                <li key={typeof item === 'string' ? item : item.en} className="flex items-center gap-2.5 text-sm text-on-surface-variant">
-                  <CheckIcon className="h-4 w-4 shrink-0 text-primary-container" />
-                  <span>{typeof item === 'string' ? item : <LocText idText={item.id} enText={item.en} lang={i18n.lang} />}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <div className="mt-6 flex flex-wrap gap-2">
-            {card.chips.map((chip) => (
-              <span key={chip} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
-                {chip}
-              </span>
-            ))}
-          </div>
-          {card.link ? (
-            <a
-              href={card.link.href}
-              {...(card.link.external ? { target: '_blank', rel: 'noreferrer' } : {})}
-              className="mt-5 inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
-            >
-              <LocText idText={card.link.label.id} enText={card.link.label.en} lang={i18n.lang} /> ↗
-            </a>
-          ) : null}
-          <p className="mt-6 font-mono text-[10px] font-bold uppercase tracking-[.18em] text-on-surface-variant/60">
-            <LocText idText="Ketuk icon di kabel buat ganti kartu" enText="Tap an icon on the cable to switch cards" lang={i18n.lang} />
-          </p>
+        ) : null}
+        <div key={cards[active].key} className={reduced ? undefined : 'skill-card-enter'}>
+          {renderCardBody(cards[active], active, !reduced)}
         </div>
       </article>
     </div>
@@ -2848,7 +2923,7 @@ function TechStack({ i18n, backdrop = false }: { i18n: I18n; backdrop?: boolean 
     const started = last;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
-      const dt = Math.min(64, now - last);
+      const dt = Math.min(100, now - last);
       last = now;
       const lens = lensRef.current;
       if (!lens.pointer && !reduced) {
