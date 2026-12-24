@@ -2565,6 +2565,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
   const headHaloRef = useRef<SVGCircleElement>(null);
   const headCoreRef = useRef<SVGCircleElement>(null);
   const nodeRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const reduced = useReducedMotion();
   /* React state only for what a human sees change discretely: which
      card is open and how many nodes are lit. Everything continuous
@@ -2754,10 +2755,18 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
       headCoreRef.current.style.opacity = headOn ? '1' : '0';
     }
     /* Nodes counter-scale against the camera so icons stay readable
-       and tappable at every zoom (and pop back up in the finale). */
-    const nodeScale = isReduced ? 1 : clampTo(0.92 / zoom, 0.68, 2.1);
+       and tappable at every zoom. In the finale they ease back a
+       little and their text labels fade out entirely — at overview
+       zoom the counter-scaled labels overlapped neighbouring icons
+       and read as clipped ("...TRUKTUR"); icon + number alone is
+       the clean finale, the card carries the words. */
+    const nodeScale = isReduced ? 1 : clampTo(0.92 / zoom, 0.68, 2.1) * (1 - 0.2 * finale);
     for (const btn of nodeRefs.current) {
       if (btn) btn.style.transform = `translate(-50%, -50%) scale(${nodeScale.toFixed(3)})`;
+    }
+    const labelOpacity = isReduced ? 1 : 1 - finale;
+    for (const label of labelRefs.current) {
+      if (label) label.style.opacity = labelOpacity.toFixed(3);
     }
     if (!isReduced) {
       const shrink = smoothstep(flow / 0.16);
@@ -2982,8 +2991,8 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
         data-testid="skill-cable"
         className={
           reduced
-            ? 'relative mx-auto h-[780px] w-full max-w-[620px] overflow-clip sm:h-[880px] lg:h-[960px]'
-            : 'relative min-h-0 w-full overflow-clip'
+            ? 'skill-cable-viewport relative mx-auto h-[780px] w-full max-w-[620px] overflow-clip sm:h-[880px] lg:h-[960px]'
+            : 'skill-cable-viewport relative min-h-0 w-full overflow-clip'
         }
       >
         <div
@@ -3097,6 +3106,8 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
                 </span>
               </span>
               <span
+                ref={(el) => { labelRefs.current[i] = el; }}
+                data-testid={`skill-node-label-${node.key}`}
                 className={`max-w-[112px] rounded-full px-2 py-1 text-center font-mono text-[9px] font-black uppercase leading-tight tracking-[.1em] transition-colors sm:max-w-[130px] sm:px-2.5 sm:tracking-[.12em] sm:text-[10px] ${
                   isActive ? 'bg-[#c6ff33] text-ink' : 'bg-black/45 text-white/85'
                 }`}
@@ -3108,10 +3119,11 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
         })}
         </div>
         {!reduced ? (
-          <>
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[7%] bg-[linear-gradient(to_bottom,color-mix(in_srgb,var(--color-surface)_92%,transparent),transparent)]" />
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[7%] bg-[linear-gradient(to_top,color-mix(in_srgb,var(--color-surface)_92%,transparent),transparent)]" />
-          </>
+          /* Static four-side vignette: fades the stage edges into the
+             section background so the camera rectangle never reads
+             as a sharp black box over the logo backdrop. Painted
+             once, pointer-events-none, no mask/filter per frame. */
+          <div aria-hidden="true" data-testid="skill-cable-vignette" className="skill-cable-vignette pointer-events-none absolute inset-0 z-20" />
         ) : null}
       </div>
 
