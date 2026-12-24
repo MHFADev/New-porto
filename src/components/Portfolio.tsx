@@ -3118,13 +3118,6 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
           );
         })}
         </div>
-        {!reduced ? (
-          /* Static four-side vignette: fades the stage edges into the
-             section background so the camera rectangle never reads
-             as a sharp black box over the logo backdrop. Painted
-             once, pointer-events-none, no mask/filter per frame. */
-          <div aria-hidden="true" data-testid="skill-cable-vignette" className="skill-cable-vignette pointer-events-none absolute inset-0 z-20" />
-        ) : null}
       </div>
 
       <article
@@ -3348,7 +3341,7 @@ function TechStack({ i18n, backdrop = false }: { i18n: I18n; backdrop?: boolean 
     const field = Array.from({ length: 72 }, (_, i) => icons[(i * 7 + Math.floor(i / 8) * 11) % icons.length]);
     return (
       <div aria-hidden="true" data-testid="skills-logo-backdrop" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="skills-logo-field grid h-full w-full grid-cols-5 content-around gap-8 p-6 opacity-40 sm:grid-cols-8 sm:gap-10 sm:p-8 sm:opacity-55">
+        <div className="skills-logo-field grid h-full w-full grid-cols-5 content-around gap-8 p-6 opacity-[0.34] sm:grid-cols-8 sm:gap-10 sm:p-8 sm:opacity-[0.42]">
           {field.map((icon, i) => (
             <span key={i} className={`flex items-center justify-center${i >= 36 ? ' max-sm:hidden' : ''}`}>
               {/* eslint-disable-next-line @next/next/no-img-element -- runtime icon CDN, decorative backdrop */}
@@ -3356,7 +3349,11 @@ function TechStack({ i18n, backdrop = false }: { i18n: I18n; backdrop?: boolean 
             </span>
           ))}
         </div>
-        <div className="absolute inset-0 bg-surface/35" />
+        {/* Uniform surface wash over the whole section: the logo
+            field reads as faint texture everywhere at the same
+            brightness, inside and outside the cable stage, so no
+            stage rectangle can form. Follows the theme surface. */}
+        <div className="absolute inset-0 bg-surface/50" />
       </div>
     );
   }
