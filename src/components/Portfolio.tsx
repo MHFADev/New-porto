@@ -490,13 +490,17 @@ function ScrollMomentum() {
 
   useEffect(() => {
     if (reduced) return;
-    const root = document.documentElement;
+    /* Transform the two orbs directly: a CSS variable on <html>
+       changed every frame invalidates styles across the document. */
+    const orbs = document.querySelectorAll<HTMLElement>('.ambient-orb');
     let last = window.scrollY;
     let velocity = 0;
     let raf = 0;
     const frame = () => {
       velocity *= 0.86;
-      root.style.setProperty('--scroll-v', velocity.toFixed(2));
+      orbs.forEach((orb, i) => {
+        orb.style.transform = `translate3d(0, ${(velocity * (i === 0 ? 1.6 : -1.2)).toFixed(2)}px, 0)`;
+      });
       if (Math.abs(velocity) > 0.02) raf = requestAnimationFrame(frame);
       else raf = 0;
     };
@@ -510,7 +514,7 @@ function ScrollMomentum() {
     return () => {
       window.removeEventListener('scroll', onScroll);
       cancelAnimationFrame(raf);
-      root.style.removeProperty('--scroll-v');
+      orbs.forEach((orb) => { orb.style.transform = ''; });
     };
   }, [reduced]);
 
@@ -1282,7 +1286,7 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
         }`}
       >
         <div
-          className={`flex h-[52px] w-full max-w-[1060px] items-center gap-1.5 rounded-full border border-white/10 bg-surface/80 px-2 backdrop-blur-[10px] sm:h-14 sm:bg-surface/70 sm:px-2.5 sm:backdrop-blur-[16px] transition-shadow duration-500 ${
+          className={`flex h-[52px] w-full max-w-[1060px] items-center gap-1.5 rounded-full border border-white/10 bg-surface/90 px-2 backdrop-blur-[6px] sm:h-14 sm:bg-surface/80 sm:px-2.5 sm:backdrop-blur-[10px] transition-shadow duration-500 ${
             scrolled ? 'shadow-[0_22px_55px_-18px_rgba(0,0,0,0.7)]' : 'shadow-[0_14px_40px_-18px_rgba(0,0,0,0.55)]'
           }`}
         >
@@ -2553,30 +2557,42 @@ function cableJourney(scrollFrac: number) {
 function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState({ w: 0, h: 0 });
+  const cameraRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const currentPathRef = useRef<SVGPathElement>(null);
+  const glowPathRef = useRef<SVGPathElement>(null);
+  const headHaloRef = useRef<SVGCircleElement>(null);
+  const headCoreRef = useRef<SVGCircleElement>(null);
+  const nodeRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const reduced = useReducedMotion();
+  /* React state only for what a human sees change discretely: which
+     card is open and how many nodes are lit. Everything continuous
+     (camera, cable head, coloured trail, heading shrink) is driven
+     straight through refs from one rAF loop below — re-rendering this
+     whole section (72 backdrop logos included) on every scroll frame
+     was the jank Hilmi felt on his phone. */
   const [active, setActive] = useState(0);
   const [leaving, setLeaving] = useState<number | null>(null);
-  const [progress, setProgress] = useState(0);
-  /* The current chases scroll with a heavy lag so travelling the cable
-     feels like a journey; the glowing tip (and auto-open) follows this
-     smoothed value, not the raw scroll position. */
-  const [flow, setFlow] = useState(0);
+  const [litCount, setLitCount] = useState(0);
   const activeRef = useRef(0);
+  const litRef = useRef(0);
   const manualAtRef = useRef<number | null>(null);
-  /* Journey = where the cable head is along the cable. Reduced motion
-     keeps the whole cable coloured and lets plain scroll (or taps)
-     swap the card, with no pin and no camera zoom. */
-  const journey = cableJourney(reduced ? progress : flow);
-  const shownProgress = reduced ? 1 : journey;
-  const effectiveFlow = journey;
+  const targetRef = useRef(0); // raw scroll progress 0..1
+  const flowRef = useRef(0); // smoothed progress chasing the target
+  const geomRef = useRef({ top: 0, height: 1, vh: 800 });
+  const viewRef = useRef({ w: 640, h: 640 });
+  const rafRef = useRef(0);
+  const lastTsRef = useRef(0);
+  const reducedRef = useRef(reduced);
+  useEffect(() => { reducedRef.current = reduced; }, [reduced]);
 
-  const openCard = (next: number) => {
+  const openCard = useCallback((next: number) => {
     if (next === activeRef.current) return;
     setLeaving(activeRef.current);
     activeRef.current = next;
     setActive(next);
-  };
+  }, []);
 
   const cards: BentoCard[] = [
     {
@@ -2679,85 +2695,185 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
     },
   ];
 
-  // Scroll progress through the pinned track drives the journey:
-  // 0 when the pin catches, 1 when it releases after the finale.
-  useEffect(() => {
-    let raf = 0;
-    let ticking = false;
-    const update = () => {
-      ticking = false;
-      const el = trackRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const vh = window.innerHeight || 800;
-      const p = reduced
-        ? clamp01((vh * 0.82 - rect.top) / Math.max(1, rect.height * 0.92))
-        : clamp01(-rect.top / Math.max(1, rect.height - vh));
-      setProgress((prev) => (Math.abs(prev - p) > 0.0005 ? p : prev));
-    };
-    const onScroll = () => {
-      if (!ticking) { ticking = true; raf = requestAnimationFrame(update); }
-    };
-    update();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
-    };
-  }, [reduced]);
-
-  // Camera viewport size, for zoom/translate maths.
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      setViewport((prev) =>
-        Math.abs(prev.w - width) > 1 || Math.abs(prev.h - height) > 1 ? { w: width, h: height } : prev,
-      );
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // Heavy smoothing: the current (and its glowing tail) trails scroll.
-  useEffect(() => {
-    if (reduced) return;
-    let raf = 0;
-    let last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(100, now - last);
-      last = now;
-      let settled = false;
-      setFlow((prev) => {
-        const next = prev + (progress - prev) * (1 - Math.exp(-dt / 420));
-        if (Math.abs(progress - next) < 0.0006) { settled = true; return progress; }
-        return next;
-      });
-      if (!settled) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [progress, reduced]);
-
-  /* Auto-open: whichever node the current tip last reached owns the
-     card. Hysteresis on the way back up stops flicker at a boundary,
-     and a manual tap holds until scroll has moved on meaningfully. */
-  useEffect(() => {
+  /* One rAF loop drives everything continuous, straight through refs:
+     scroll target -> exponentially damped flow (delta-time based, so
+     60/90/120Hz all feel identical) -> camera, cable head, coloured
+     trail, heading, nodes. No React re-render per frame, no layout
+     reads per frame (geometry is cached and refreshed once per scroll
+     burst / resize), and the loop stops completely once settled. */
+  const applyFlow = useCallback(() => {
+    const isReduced = reducedRef.current;
+    const flow = flowRef.current;
+    const journey = cableJourney(isReduced ? targetRef.current : flow);
+    const head = cablePointAt(journey);
+    const { w: vw, h: vh } = viewRef.current;
+    const isDesktopCam = vw >= 560;
+    const baseZoom = isDesktopCam ? 1.42 : 1.0;
+    const startZoom = isDesktopCam ? 1.08 : 0.86;
+    const fitZoom = Math.min(vw / 640, vh / 1060);
+    const finale = isReduced ? 0 : smoothstep((flow - 0.86) / 0.12);
+    const zoom = isReduced
+      ? vw / 600
+      : (startZoom + (baseZoom - startZoom) * smoothstep(flow / 0.13)) * (1 - finale) + fitZoom * finale;
+    const activeIdx = activeRef.current;
+    const nextNode = CABLE_NODES[Math.min(CABLE_NODES.length - 1, activeIdx + (journey < CABLE_NODE_AT[activeIdx] ? 0 : 1))];
+    const focusX = clampTo(head.x + (nextNode.x - head.x) * 0.16, 165, 435);
+    const focusY = clampTo(head.y + (nextNode.y - head.y) * 0.16 + 26, 175, 885);
+    const camX = isReduced
+      ? 0
+      : clampTo(
+          vw / 2 - (focusX * (1 - finale) + 300 * finale) * zoom,
+          Math.min(60 * zoom, vw - 650 * zoom),
+          Math.max(60 * zoom, vw - 650 * zoom),
+        );
+    const camY = isReduced
+      ? 0
+      : clampTo(
+          vh / 2 - (focusY * (1 - finale) + 500 * finale) * zoom,
+          Math.min(52, vh - 1050 * zoom),
+          Math.max(52, vh - 1050 * zoom),
+        );
+    const camera = cameraRef.current;
+    if (camera) {
+      camera.style.transform = `translate3d(${camX.toFixed(1)}px, ${camY.toFixed(1)}px, 0) scale(${zoom.toFixed(4)})`;
+      camera.dataset.zoom = zoom.toFixed(3);
+      camera.dataset.progress = flow.toFixed(3);
+    }
+    const dash = (100 * (1 - (isReduced ? 1 : journey))).toFixed(2);
+    if (currentPathRef.current) currentPathRef.current.style.strokeDashoffset = dash;
+    if (glowPathRef.current) glowPathRef.current.style.strokeDashoffset = dash;
+    const headOn = journey > 0.002 && journey < 0.999;
+    if (headHaloRef.current) {
+      headHaloRef.current.setAttribute('cx', head.x.toFixed(1));
+      headHaloRef.current.setAttribute('cy', head.y.toFixed(1));
+      headHaloRef.current.style.opacity = headOn ? '0.16' : '0';
+    }
+    if (headCoreRef.current) {
+      headCoreRef.current.setAttribute('cx', head.x.toFixed(1));
+      headCoreRef.current.setAttribute('cy', head.y.toFixed(1));
+      headCoreRef.current.style.opacity = headOn ? '1' : '0';
+    }
+    /* Nodes counter-scale against the camera so icons stay readable
+       and tappable at every zoom (and pop back up in the finale). */
+    const nodeScale = isReduced ? 1 : clampTo(0.92 / zoom, 0.68, 2.1);
+    for (const btn of nodeRefs.current) {
+      if (btn) btn.style.transform = `translate(-50%, -50%) scale(${nodeScale.toFixed(3)})`;
+    }
+    if (!isReduced) {
+      const shrink = smoothstep(flow / 0.16);
+      if (headingRef.current) {
+        headingRef.current.style.transform = `translate3d(0, ${(-20 * shrink).toFixed(1)}px, 0) scale(${(1 - 0.4 * shrink).toFixed(3)})`;
+        headingRef.current.style.opacity = String(1 - 0.5 * shrink);
+      }
+      /* The stage rises into the space the shrinking heading frees —
+         transform only, never an animated margin (layout per frame). */
+      if (stageRef.current) {
+        stageRef.current.style.transform = `translate3d(0, ${(-40 * shrink).toFixed(1)}px, 0)`;
+      }
+    }
+    /* Discrete state, only when it actually changes: lit nodes and
+       the auto-opened card (hysteresis stops boundary flicker, a
+       manual tap holds until scroll has moved on meaningfully). */
+    let lit = 0;
+    for (let i = 0; i < CABLE_NODE_AT.length; i += 1) {
+      if (journey >= CABLE_NODE_AT[i] - 0.02) lit = i + 1;
+    }
+    if (lit !== litRef.current) {
+      litRef.current = lit;
+      setLitCount(lit);
+    }
     const manualAt = manualAtRef.current;
     if (manualAt !== null) {
-      if (Math.abs(progress - manualAt) < 0.075) return;
+      if (Math.abs(targetRef.current - manualAt) < 0.075) return;
       manualAtRef.current = null;
     }
     let next = 0;
     for (let i = 0; i < CABLE_NODE_AT.length; i += 1) {
-      if (effectiveFlow >= CABLE_NODE_AT[i] - 0.004) next = i;
+      if (journey >= CABLE_NODE_AT[i] - 0.004) next = i;
     }
-    if (next < activeRef.current && effectiveFlow > CABLE_NODE_AT[activeRef.current] - 0.03) return;
+    if (next < activeRef.current && journey > CABLE_NODE_AT[activeRef.current] - 0.03) return;
     openCard(next);
-  }, [effectiveFlow, progress]);
+  }, [openCard]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    const viewport = viewportRef.current;
+    if (!track || !viewport) return;
+    let disposed = false;
+
+    const measure = () => {
+      const rect = track.getBoundingClientRect();
+      geomRef.current = { top: rect.top + window.scrollY, height: rect.height, vh: window.innerHeight || 800 };
+    };
+    const readTarget = () => {
+      const { top, height, vh } = geomRef.current;
+      const y = window.scrollY;
+      targetRef.current = reducedRef.current
+        ? clamp01((vh * 0.82 - (top - y)) / Math.max(1, height * 0.92))
+        : clamp01((y - top) / Math.max(1, height - vh));
+    };
+    const step = (now: number) => {
+      rafRef.current = 0;
+      if (disposed) return;
+      const dt = Math.min(250, Math.max(1, now - lastTsRef.current));
+      lastTsRef.current = now;
+      readTarget();
+      if (reducedRef.current) {
+        flowRef.current = targetRef.current;
+        applyFlow();
+        return;
+      }
+      /* Heavy lag so travelling the cable feels like a journey, but
+         one shared smoothed value for head, camera and colour so
+         nothing trails behind anything else. */
+      const diff = targetRef.current - flowRef.current;
+      flowRef.current += diff * (1 - Math.exp(-dt / 420));
+      const settled = Math.abs(targetRef.current - flowRef.current) < 0.0004;
+      if (settled) flowRef.current = targetRef.current;
+      applyFlow();
+      if (!settled) rafRef.current = requestAnimationFrame(step);
+    };
+    const kick = (remeasure: boolean) => {
+      if (remeasure) measure();
+      if (!rafRef.current) {
+        lastTsRef.current = performance.now();
+        rafRef.current = requestAnimationFrame(step);
+      }
+    };
+    const onScroll = () => kick(false);
+    const onResize = () => kick(true);
+
+    measure();
+    readTarget();
+    flowRef.current = targetRef.current;
+    applyFlow();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onResize);
+    /* Geometry can shift when content above finishes loading; refresh
+       the cache as the section approaches, never during the journey. */
+    const io = new IntersectionObserver(
+      (entries) => { if (entries.some((e) => e.isIntersecting)) kick(true); },
+      { rootMargin: '120% 0px' },
+    );
+    io.observe(track);
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (Math.abs(viewRef.current.w - width) > 1 || Math.abs(viewRef.current.h - height) > 1) {
+        viewRef.current = { w: width, h: height };
+        applyFlow();
+      }
+    });
+    ro.observe(viewport);
+    return () => {
+      disposed = true;
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onResize);
+      io.disconnect();
+      ro.disconnect();
+    };
+  }, [applyFlow]);
 
   // The outgoing card layer unmounts once its exit has played.
   useEffect(() => {
@@ -2765,43 +2881,6 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
     const t = window.setTimeout(() => setLeaving(null), reduced ? 0 : 620);
     return () => window.clearTimeout(t);
   }, [leaving, reduced]);
-
-  /* Camera: zoomed in on the cable head, translating slowly after it
-     down the S-curve. It eases in from a wider shot, holds the zoom
-     through the six icons, then zooms back out for the finale so the
-     whole coloured route is visible before the pin releases. */
-  const head = cablePointAt(journey);
-  const vw = viewport.w || 640;
-  const vh = viewport.h || 640;
-  const isDesktopCam = vw >= 560;
-  const baseZoom = isDesktopCam ? 1.42 : 1.0;
-  const startZoom = isDesktopCam ? 1.08 : 0.86;
-  const fitZoom = Math.min(vw / 640, vh / 1060);
-  const finale = reduced ? 0 : smoothstep((flow - 0.86) / 0.12);
-  const zoom = reduced
-    ? vw / 600
-    : (startZoom + (baseZoom - startZoom) * smoothstep(flow / 0.13)) * (1 - finale) + fitZoom * finale;
-  const nextNode = CABLE_NODES[Math.min(CABLE_NODES.length - 1, active + (journey < CABLE_NODE_AT[active] ? 0 : 1))];
-  const focusX = clampTo(head.x + (nextNode.x - head.x) * 0.16, 165, 435);
-  const focusY = clampTo(head.y + (nextNode.y - head.y) * 0.16 + 26, 175, 885);
-  const camX = reduced
-    ? 0
-    : clampTo(
-        vw / 2 - (focusX * (1 - finale) + 300 * finale) * zoom,
-        Math.min(60 * zoom, vw - 650 * zoom),
-        Math.max(60 * zoom, vw - 650 * zoom),
-      );
-  const camY = reduced
-    ? 0
-    : clampTo(
-        vh / 2 - (focusY * (1 - finale) + 500 * finale) * zoom,
-        Math.min(52, vh - 1050 * zoom),
-        Math.max(52, vh - 1050 * zoom),
-      );
-  /* Nodes counter-scale against the camera so icons stay a readable,
-     tappable size at every zoom (and pop back up in the finale). */
-  const nodeScale = reduced ? 1 : clampTo(0.92 / zoom, 0.68, 2.1);
-  const headingShrink = reduced ? 0 : smoothstep(flow / 0.16);
 
   const renderCardBody = (cardData: BentoCard, index: number, entering: boolean) => (
     <>
@@ -2868,13 +2947,10 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
         data-testid="skill-pin"
         className={reduced ? 'relative' : 'sticky top-0 h-[100svh] overflow-clip'}
       >
-        {/* Blurred tech-logo backdrop, drifting a touch against the
-            camera so the pinned stage keeps some depth. */}
+        {/* Blurred tech-logo backdrop: a static cached layer behind
+            the pinned stage, never repainted by the camera. */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div
-            className="absolute -inset-y-10 inset-x-0 will-change-transform"
-            style={reduced ? undefined : { transform: `translate3d(0, ${(-flow * 30).toFixed(1)}px, 0)` }}
-          >
+          <div className="absolute -inset-y-10 inset-x-0">
             <TechStack i18n={i18n} backdrop />
           </div>
         </div>
@@ -2886,26 +2962,19 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
           }
         >
           <div
+            ref={headingRef}
             data-testid="skill-heading"
             className="relative z-20 shrink-0 will-change-transform"
-            style={
-              reduced
-                ? undefined
-                : {
-                    transform: `translate3d(0, ${(-20 * headingShrink).toFixed(1)}px, 0) scale(${(1 - 0.4 * headingShrink).toFixed(3)})`,
-                    transformOrigin: 'top left',
-                    opacity: 1 - 0.5 * headingShrink,
-                    marginBottom: `${(-56 - 40 * headingShrink).toFixed(1)}px`,
-                  }
-            }
+            style={reduced ? undefined : { transformOrigin: 'top left', marginBottom: '-56px' }}
           >
             {heading}
           </div>
           <div
+            ref={stageRef}
             className={
               reduced
                 ? 'grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10'
-                : 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-3 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-none lg:gap-10'
+                : 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-3 will-change-transform sm:gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-none lg:gap-10'
             }
           >
       <div
@@ -2914,15 +2983,16 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
         className={
           reduced
             ? 'relative mx-auto h-[780px] w-full max-w-[620px] overflow-clip sm:h-[880px] lg:h-[960px]'
-            : 'relative min-h-0 w-full overflow-clip [mask-image:linear-gradient(to_bottom,transparent,black_7%,black_93%,transparent)]'
+            : 'relative min-h-0 w-full overflow-clip'
         }
       >
         <div
+          ref={cameraRef}
           data-testid="skill-camera"
-          data-zoom={zoom.toFixed(3)}
-          data-progress={flow.toFixed(3)}
+          data-zoom="1"
+          data-progress="0"
           className="absolute left-0 top-0 h-[1000px] w-[600px] will-change-transform"
-          style={{ transform: `translate3d(${camX.toFixed(1)}px, ${camY.toFixed(1)}px, 0) scale(${zoom.toFixed(4)})`, transformOrigin: '0 0' }}
+          style={{ transformOrigin: '0 0' }}
         >
         <svg
           aria-hidden="true"
@@ -2945,8 +3015,23 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
             data-testid="skill-cable-grey"
             d={CABLE_PATH} pathLength={100} stroke="#9aa0aa" strokeWidth="2.5"
             vectorEffect="non-scaling-stroke" strokeLinecap="round" opacity="0.42" />
-          {/* coloured trail already scrolled past */}
+          {/* coloured trail already scrolled past; the glow is a wide
+              low-opacity copy of the same path, not a drop-shadow
+              filter repainting the whole cable every frame */}
           <path
+            ref={glowPathRef}
+            d={CABLE_PATH}
+            pathLength={100}
+            stroke="#c6ff33"
+            strokeWidth="10"
+            vectorEffect="non-scaling-stroke"
+            strokeLinecap="round"
+            strokeDasharray="100"
+            strokeDashoffset="100"
+            opacity="0.16"
+          />
+          <path
+            ref={currentPathRef}
             data-testid="skill-cable-current"
             d={CABLE_PATH}
             pathLength={100}
@@ -2955,42 +3040,43 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
             vectorEffect="non-scaling-stroke"
             strokeLinecap="round"
             strokeDasharray="100"
-            strokeDashoffset={100 * (1 - shownProgress)}
-            style={{ filter: 'drop-shadow(0 0 6px rgba(198,255,51,0.75))' }}
+            strokeDashoffset="100"
           />
           {/* glowing cable head with a soft tail halo */}
-          <circle cx={head.x} cy={head.y} r="17" fill="#c6ff33" opacity={journey > 0.002 && journey < 0.999 ? 0.16 : 0} />
+          <circle ref={headHaloRef} cx="330" cy="-70" r="17" fill="#c6ff33" style={{ opacity: 0 }} />
           <circle
+            ref={headCoreRef}
             data-testid="skill-cable-head"
-            cx={head.x}
-            cy={head.y}
+            cx="330"
+            cy="-70"
             r="7"
             fill="#eaffb0"
-            style={{ opacity: journey > 0.002 && journey < 0.999 ? 1 : 0, filter: 'drop-shadow(0 0 10px rgba(198,255,51,0.95))' }}
+            style={{ opacity: 0 }}
           />
         </svg>
 
         {cards.map((node, i) => {
           const at = CABLE_NODES[i];
-          const lit = effectiveFlow >= CABLE_NODE_AT[i] - 0.02;
+          const lit = i < litCount;
           const isActive = active === i;
           return (
             <button
               key={node.key}
+              ref={(el) => { nodeRefs.current[i] = el; }}
               type="button"
               data-testid={`skill-node-${node.key}`}
               aria-pressed={isActive}
               aria-label={i18n.lang === 'id' ? node.title.id : node.title.en}
-              onClick={() => { manualAtRef.current = progress; openCard(i); }}
+              onClick={() => { manualAtRef.current = targetRef.current; openCard(i); }}
               className="group absolute z-10 flex flex-col items-center gap-1.5 outline-none"
               style={{
                 left: `${(at.x / 600) * 100}%`,
                 top: `${(at.y / 1000) * 100}%`,
-                transform: `translate(-50%, -50%) scale(${nodeScale.toFixed(3)})`,
+                transform: 'translate(-50%, -50%)',
               }}
             >
               <span
-                className={`relative grid h-[68px] w-[68px] place-items-center rounded-full border-[3px] p-1 transition-all duration-500 sm:h-[92px] sm:w-[92px] ${
+                className={`relative grid h-[68px] w-[68px] place-items-center rounded-full border-[3px] p-1 transition-[border-color,background-color,box-shadow,opacity,filter,scale] duration-500 sm:h-[92px] sm:w-[92px] ${
                   isActive
                     ? 'scale-110 border-[#c6ff33] bg-surface-container shadow-[0_0_0_6px_rgba(198,255,51,0.18),0_18px_36px_rgba(0,0,0,0.45)]'
                     : lit
@@ -3011,7 +3097,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
                 </span>
               </span>
               <span
-                className={`max-w-[112px] rounded-full px-2 py-1 text-center font-mono text-[9px] font-black uppercase leading-tight tracking-[.1em] transition-colors sm:max-w-[130px] sm:px-2.5 sm:tracking-[.12em] sm:backdrop-blur-sm sm:text-[10px] ${
+                className={`max-w-[112px] rounded-full px-2 py-1 text-center font-mono text-[9px] font-black uppercase leading-tight tracking-[.1em] transition-colors sm:max-w-[130px] sm:px-2.5 sm:tracking-[.12em] sm:text-[10px] ${
                   isActive ? 'bg-[#c6ff33] text-ink' : 'bg-black/45 text-white/85'
                 }`}
               >
@@ -3021,14 +3107,20 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
           );
         })}
         </div>
+        {!reduced ? (
+          <>
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[7%] bg-[linear-gradient(to_bottom,color-mix(in_srgb,var(--color-surface)_92%,transparent),transparent)]" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[7%] bg-[linear-gradient(to_top,color-mix(in_srgb,var(--color-surface)_92%,transparent),transparent)]" />
+          </>
+        ) : null}
       </div>
 
       <article
         data-testid="skill-card"
         className={
           reduced
-            ? 'relative min-h-[560px] overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md sm:min-h-[600px]'
-            : 'relative max-h-[44svh] min-h-0 overflow-hidden rounded-[1.4rem] border-[3px] border-ink bg-surface-container/95 shadow-[6px_8px_0_var(--color-ink)] sm:rounded-[1.75rem] sm:bg-surface-container/90 sm:shadow-[8px_10px_0_var(--color-ink)] sm:backdrop-blur-md lg:max-h-none lg:h-full'
+            ? 'relative min-h-[560px] overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/95 shadow-[8px_10px_0_var(--color-ink)] sm:min-h-[600px]'
+            : 'relative max-h-[44svh] min-h-0 overflow-hidden rounded-[1.4rem] border-[3px] border-ink bg-surface-container/95 shadow-[6px_8px_0_var(--color-ink)] sm:rounded-[1.75rem] sm:shadow-[8px_10px_0_var(--color-ink)] lg:max-h-none lg:h-full'
         }
       >
         {leaving !== null && leaving !== active ? (
@@ -3246,7 +3338,7 @@ function TechStack({ i18n, backdrop = false }: { i18n: I18n; backdrop?: boolean 
       <div aria-hidden="true" data-testid="skills-logo-backdrop" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="skills-logo-field grid h-full w-full grid-cols-5 content-around gap-8 p-6 opacity-40 sm:grid-cols-8 sm:gap-10 sm:p-8 sm:opacity-55">
           {field.map((icon, i) => (
-            <span key={i} className="flex items-center justify-center">
+            <span key={i} className={`flex items-center justify-center${i >= 36 ? ' max-sm:hidden' : ''}`}>
               {/* eslint-disable-next-line @next/next/no-img-element -- runtime icon CDN, decorative backdrop */}
               <img src={icon.url} alt="" loading="lazy" draggable={false} className="h-11 w-11 object-contain sm:h-20 sm:w-20" />
             </span>
