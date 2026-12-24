@@ -877,3 +877,122 @@ h1, h2, h3 { text-wrap: balance; }
   .skill-card-enter .skill-card-icon, .skill-card-enter .skill-card-rise,
   .skill-node-pulse { animation: none; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Mobile-first pass (2026-12-24): phones are the primary design,     */
+/* not a shrunk desktop. Everything below only applies under 768px;  */
+/* desktop rendering is untouched.                                    */
+/* ------------------------------------------------------------------ */
+.skills-logo-field { filter: blur(4px) saturate(0.95) brightness(1.35); }
+@media (min-width: 640px) {
+  .skills-logo-field { filter: blur(7px) saturate(0.95) brightness(1.55); }
+}
+
+@media (max-width: 767px) {
+  html { scroll-padding-top: 4.5rem; }
+  body { background-size: 200px 200px; }
+
+  /* Loader: calmer, no cursor talk on touch */
+  .loader-cursor-glow { display: none; }
+  .loader-signal { height: clamp(11rem, 32svh, 18rem); }
+  .loader-monogram { font-size: clamp(4rem, 20vw, 6rem); }
+  .loader-chip { font-size: .5rem; padding: .4rem .6rem; }
+  .loader-chip-a { left: 2%; }
+  .loader-chip-b { right: 2%; }
+  .loader-chip-c { right: 6%; }
+
+  /* Ambient orbs: smaller + still, they were repainting on scroll */
+  .ambient-orb { transition: none; }
+
+  /* About */
+  .about-copy::before { width: 2.7rem; height: 2.7rem; margin: .15rem .8rem .3rem 0; font-size: 1.15rem; box-shadow: 4px 5px 0 var(--color-ink); }
+  .stat-sticker { padding: .85rem .9rem; border-radius: .9rem; box-shadow: 3px 4px 0 var(--color-ink); }
+
+  /* Section wheel: hidden on phones. Even a single active pill kept
+     covering CTAs and card text; the hamburger, progress bar and
+     back-to-top already cover wayfinding here. Desktop keeps the arc. */
+  .section-wheel { display: none; }
+
+  /* Contributions: denser cells, fade hints horizontal scroll */
+  .contribution-grid { grid-template-columns: repeat(53, .58rem); grid-template-rows: repeat(7, .58rem); gap: .2rem; }
+  .contribution-cell { width: .58rem; height: .58rem; border-radius: .16rem; }
+  .contribution-scroll {
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+  }
+  .physics-screw { width: 2.5rem; height: 2.5rem; }
+
+  /* Certificates */
+  .certificate-card { box-shadow: 6px 8px 0 var(--color-ink); }
+  .certificate-watermark { font-size: 6.5rem; bottom: -1.4rem; }
+
+  /* Folder popup: fit small screens, lighter backdrop blur */
+  .folder-popup-backdrop { padding: .75rem; }
+  .folder-popup-backdrop.is-shown {
+    -webkit-backdrop-filter: blur(8px) saturate(.8);
+    backdrop-filter: blur(8px) saturate(.8);
+  }
+  .folder-popup { padding-top: 1rem; }
+  .folder-popup-title { margin-inline: 3.25rem; font-size: 1.3rem; }
+  .folder-stage { width: calc(100vw - 1.5rem); height: 348px; }
+  .folder-back, .folder-front { width: min(430px, 88vw); }
+  .folder-tab { left: 14px; font-size: .62rem; padding: .4rem .7rem .5rem; }
+  .folder-paper { width: clamp(118px, 38vw, 172px); min-height: 192px; }
+  .folder-popup-hint { font-size: .68rem; padding-inline: 1rem; }
+
+  /* World (Jelajahi Dunia): card centred with breathing room, intro
+     clear of the card, one-row steps, controls above safe area */
+  .world-section { height: calc(100svh + var(--world-stages, 5) * 46svh); }
+  .world-card {
+    top: 58%; width: min(86vw, 30rem); height: min(48svh, 29rem);
+    border-width: 3px; border-radius: 1.5rem;
+    box-shadow: 8px 10px 0 var(--color-ink), 0 18px 50px color-mix(in srgb, var(--scene-accent) 14%, transparent);
+  }
+  .world-card::before { height: .55rem; }
+  .world-card-number { font-size: 3.2rem; right: .8rem; }
+  .world-card-copy { padding: .9rem 1rem 1rem; }
+  .world-card-copy::after { width: 1.7rem; height: 1.7rem; top: -.85rem; right: 1rem; }
+  .world-tag { padding: .38rem .55rem; font-size: .64rem; }
+  .world-intro { left: 1.25rem; right: 1.25rem; top: 13.5%; text-shadow: 0 2px 18px rgba(0,0,0,.75), 0 1px 4px rgba(0,0,0,.8); }
+  .world-finale { left: 1.25rem; right: 1.25rem; top: 14%; }
+  .world-finale h2 { font-size: clamp(2rem, 9.5vw, 2.6rem); line-height: 1.02; }
+  .finale-face { width: 4.75rem; height: 4.75rem; font-size: 1.2rem; box-shadow: 7px 8px 0 var(--color-ink); }
+  .world-steps {
+    left: 1.25rem; bottom: calc(2.9rem + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 9.25rem); flex-wrap: nowrap; gap: .4rem;
+  }
+  .world-step { min-height: 2.75rem; padding: 0 .6rem; border-width: 2px; }
+  .world-step[aria-current="step"] .world-step-name { max-width: 6.8rem; margin-left: .45rem; font-size: .72rem; }
+  .world-nav-btns { right: 1.25rem; bottom: calc(2.9rem + env(safe-area-inset-bottom)); gap: .4rem; }
+  .world-nav-btn { width: 2.75rem; height: 2.75rem; }
+  .world-glow { opacity: .35; }
+
+  /* Contact: illustration below buttons, never over them */
+  .contact-card { transform: none; box-shadow: 8px 10px 0 var(--color-ink); }
+  .contact-asset {
+    margin: 0 auto; width: min(76vw, 20rem); max-width: 100%;
+    filter: drop-shadow(0 .9rem 1.1rem color-mix(in srgb, var(--color-ink) 22%, transparent));
+    transform: none;
+  }
+  .contact-card:hover .contact-asset { transform: none; }
+
+  /* Skill card transitions: same long feel, cheaper blur */
+  @keyframes skill-card-enter {
+    from { opacity: 0; transform: translateY(18px) scale(.99); filter: blur(3px); }
+    55% { opacity: 1; filter: blur(0); }
+    to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+  }
+  @keyframes skill-card-leave {
+    from { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+    to { opacity: 0; transform: translateY(-12px) scale(.995); filter: blur(3px); }
+  }
+  @keyframes skill-card-rise {
+    from { opacity: 0; transform: translateY(12px); filter: blur(2px); }
+    to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  }
+}
+
+@media (max-width: 380px) {
+  .world-step[aria-current="step"] .world-step-name { max-width: 5.2rem; }
+  .folder-paper { width: clamp(112px, 40vw, 150px); }
+}
