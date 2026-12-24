@@ -835,6 +835,24 @@ h1, h2, h3 { text-wrap: balance; }
   .folder-paper { transition-delay: 0s !important; }
 }
 
+/* Skill cable stage edges: the composited camera layer darkens the
+   stage rectangle against the blurred logo backdrop, so without a
+   mask its border read as a sharp black box. A static soft outer
+   shadow plus a four-side gradient vignette (both painted once,
+   never per frame) fade the stage into the section background on
+   every side instead. */
+.skill-cable-viewport { box-shadow: 0 0 90px 45px var(--color-surface); }
+.skill-cable-vignette {
+  background:
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-surface) 94%, transparent), transparent 16%),
+    linear-gradient(to top, color-mix(in srgb, var(--color-surface) 94%, transparent), transparent 16%),
+    linear-gradient(to right, color-mix(in srgb, var(--color-surface) 94%, transparent), transparent 14%),
+    linear-gradient(to left, color-mix(in srgb, var(--color-surface) 94%, transparent), transparent 14%);
+}
+@media (max-width: 767px) {
+  .skill-cable-viewport { box-shadow: 0 0 56px 28px var(--color-surface); }
+}
+
 /* Skill cable: a bright pulse packet travelling the wire. */
 .skill-cable-pulse { animation: skill-cable-pulse 3.2s linear infinite; }
 @keyframes skill-cable-pulse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
