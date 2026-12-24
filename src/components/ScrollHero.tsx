@@ -59,9 +59,9 @@ const CTA_FOCUS =
 
 /** The one CTA pair used by both the hero copy and the scene-B dock. */
 function CtaRow({ lang, compact = false }: { lang: string; compact?: boolean }) {
-  const height = compact ? 'h-11' : 'h-[52px]';
+  const height = compact ? 'h-12 sm:h-11' : 'h-14 sm:h-[52px]';
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
       <a
         href="#projects"
         className={`group inline-flex ${height} w-full items-center justify-center gap-2 rounded-full bg-[#c6ff33] px-6 text-sm font-black tracking-wide text-black transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_36px_-8px_rgba(198,255,51,0.55)] sm:w-auto ${CTA_FOCUS}`}
@@ -90,7 +90,7 @@ function IntroCopy({ profile, lang }: { profile: Profile; lang: string }) {
   const statusEn = profile.statusEn || (profile.status === 'Open to work' ? 'Open to work' : '');
   return (
     <div className="max-w-[600px]">
-      <div className="hero-load flex flex-wrap items-center gap-x-4 gap-y-3" style={{ animationDelay: '0ms' }}>
+      <div className="hero-load flex flex-wrap items-center gap-x-3 gap-y-2.5 sm:gap-x-4 sm:gap-y-3" style={{ animationDelay: '0ms' }}>
         <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 backdrop-blur-sm">
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#c6ff33] opacity-60" />
@@ -106,7 +106,7 @@ function IntroCopy({ profile, lang }: { profile: Profile; lang: string }) {
       </div>
 
       <h1
-        className="hero-load mt-5 font-display text-[clamp(32px,4.6vw,64px)] font-black leading-[1.06] tracking-[-0.03em] text-white [text-wrap:balance]"
+        className="hero-load mt-4 font-display text-[clamp(33px,9.4vw,44px)] font-black leading-[1.05] tracking-[-0.03em] text-white [text-wrap:balance] sm:mt-5 lg:text-[clamp(32px,4.6vw,64px)] lg:leading-[1.06]"
         style={{ animationDelay: '70ms' }}
       >
         {lang === 'id' ? (
@@ -130,15 +130,15 @@ function IntroCopy({ profile, lang }: { profile: Profile; lang: string }) {
         )}
       </h1>
 
-      <p className="hero-load mt-4 font-display text-lg font-medium text-white/90 sm:text-xl" style={{ animationDelay: '140ms' }}>
+      <p className="hero-load mt-3.5 font-display text-[17px] leading-snug font-medium text-white/90 sm:mt-4 sm:text-xl" style={{ animationDelay: '140ms' }}>
         <LocText idText={profile.primaryRole} enText={profile.primaryRoleEn} lang={lang} />
       </p>
 
-      <p className="hero-load mt-3 max-w-[48ch] text-[15px] leading-relaxed text-white/80 sm:text-base" style={{ animationDelay: '210ms' }}>
+      <p className="hero-load mt-2.5 max-w-[42ch] text-[15px] leading-relaxed text-white/80 sm:mt-3 sm:max-w-[48ch] sm:text-base" style={{ animationDelay: '210ms' }}>
         <LocText idText={introId} enText={introEn} lang={lang} />
       </p>
 
-      <div className="hero-load mt-7" style={{ animationDelay: '280ms' }}>
+      <div className="hero-load mt-6 sm:mt-7" style={{ animationDelay: '280ms' }}>
         <CtaRow lang={lang} />
       </div>
     </div>
@@ -353,7 +353,7 @@ export default function ScrollHero({ reduced, profile, lang }: { reduced: boolea
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={frameSrc(0)} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <div className="hero-scrim" aria-hidden="true" />
-          <div className="relative mx-auto grid w-full max-w-[1280px] grid-cols-12 px-[clamp(20px,5vw,80px)] pb-20 pt-28 lg:py-24">
+          <div className="relative mx-auto grid w-full max-w-[1280px] grid-cols-12 px-5 pb-16 pt-28 sm:px-[clamp(20px,5vw,80px)] sm:pb-20 lg:py-24">
             <div className="col-span-12 lg:col-span-6">
               <IntroCopy profile={profile} lang={lang} />
             </div>
@@ -366,7 +366,7 @@ export default function ScrollHero({ reduced, profile, lang }: { reduced: boolea
 
   return (
     <>
-      <section id="top" ref={sectionRef} className="relative h-[400svh] bg-[#0b101f]">
+      <section id="top" ref={sectionRef} className="relative h-[270svh] bg-[#0b101f] sm:h-[340svh] lg:h-[400svh]">
         <div className="sticky top-0 h-dvh overflow-hidden">
           <div ref={canvasWrapRef} className="absolute inset-0 will-change-transform">
             <canvas
@@ -384,7 +384,7 @@ export default function ScrollHero({ reduced, profile, lang }: { reduced: boolea
           />
 
           <div ref={introRef} className="absolute inset-0">
-            <div className="mx-auto grid h-full w-full max-w-[1280px] grid-cols-12 items-end px-[clamp(20px,5vw,80px)] pb-16 pt-24 sm:pb-20 lg:items-center lg:pb-10 lg:pt-24">
+            <div className="mx-auto grid h-full w-full max-w-[1280px] grid-cols-12 items-end px-5 pb-[max(3.5rem,env(safe-area-inset-bottom))] pt-24 sm:px-[clamp(20px,5vw,80px)] sm:pb-20 lg:items-center lg:pb-10 lg:pt-24">
               <div className="col-span-12 lg:col-span-6">
                 <IntroCopy profile={profile} lang={lang} />
               </div>

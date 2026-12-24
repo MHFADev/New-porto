@@ -1058,20 +1058,25 @@ function FlipText({
 
   return (
     <span ref={ref} className={className} aria-label={text} role="text">
-      {text.split('').map((ch, i) => (
-        <span
-          key={i}
-          className="inline-block overflow-hidden"
-          style={{ perspective: '600px' }}
-        >
-          <span
-            data-flip
-            aria-hidden="true"
-            className="inline-block will-change-transform"
-            style={{ opacity: reduced ? 1 : 0, transformOrigin: 'bottom' }}
-          >
-            {ch === ' ' ? '\u00A0' : ch}
-          </span>
+      {text.split(' ').map((word, wi) => (
+        <span key={wi} className="inline-block whitespace-nowrap">
+          {word.split('').map((ch, i) => (
+            <span
+              key={i}
+              className="inline-block overflow-hidden"
+              style={{ perspective: '600px' }}
+            >
+              <span
+                data-flip
+                aria-hidden="true"
+                className="inline-block will-change-transform"
+                style={{ opacity: reduced ? 1 : 0, transformOrigin: 'bottom' }}
+              >
+                {ch}
+              </span>
+            </span>
+          ))}
+          {wi < text.split(' ').length - 1 ? '\u00A0' : null}
         </span>
       ))}
     </span>
@@ -1108,14 +1113,14 @@ function SectionHeading({
   useFlip?: boolean;
 }) {
   return (
-    <Reveal className="mb-14 sm:mb-20">
+    <Reveal className="mb-10 sm:mb-20">
       <div>
         <div className="flex items-center gap-4 font-mono text-xs font-bold tracking-[0.25em] uppercase text-on-surface-variant/70 mb-5">
           <span className="section-index">{index}</span>
           <span>{kicker}</span>
           <span className="h-[2px] flex-1 bg-line-strong" />
         </div>
-        <h2 className="font-display font-black tracking-[-0.045em] text-cotton text-4xl sm:text-6xl leading-[.98] max-w-3xl">
+        <h2 className="font-display font-black tracking-[-0.04em] text-cotton text-[clamp(2rem,9vw,2.6rem)] sm:text-6xl leading-[1.02] sm:leading-[.98] max-w-3xl [overflow-wrap:break-word]">
           {useFlip ? (
             <FlipText text={title} />
           ) : (
@@ -1214,6 +1219,16 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  // Mobile menu: Escape closes it, and the page behind it must not scroll.
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; document.removeEventListener('keydown', onKey); };
+  }, [open]);
+
   useEffect(() => {
     const ids = NAV.map((n) => n.href.slice(1));
     const io = new IntersectionObserver(
@@ -1262,12 +1277,12 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
     <>
       <header
         ref={headerRef}
-        className={`fixed inset-x-0 top-4 z-50 flex justify-center px-4 transition-transform duration-500 ${
+        className={`fixed inset-x-0 top-3 z-50 flex justify-center px-3 sm:top-4 sm:px-4 transition-transform duration-500 ${
           hidden && !open ? '-translate-y-[160%]' : 'translate-y-0'
         }`}
       >
         <div
-          className={`flex h-14 w-full max-w-[1060px] items-center gap-1.5 rounded-full border border-white/10 bg-surface/70 px-2.5 backdrop-blur-[16px] transition-shadow duration-500 ${
+          className={`flex h-[52px] w-full max-w-[1060px] items-center gap-1.5 rounded-full border border-white/10 bg-surface/80 px-2 backdrop-blur-[10px] sm:h-14 sm:bg-surface/70 sm:px-2.5 sm:backdrop-blur-[16px] transition-shadow duration-500 ${
             scrolled ? 'shadow-[0_22px_55px_-18px_rgba(0,0,0,0.7)]' : 'shadow-[0_14px_40px_-18px_rgba(0,0,0,0.55)]'
           }`}
         >
@@ -1348,15 +1363,15 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
       </header>
 
       {open ? (
-        <div className="fixed inset-0 z-[70] flex flex-col bg-surface/95 backdrop-blur-2xl lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="flex h-20 items-center justify-between px-5">
+        <div className="fixed inset-0 z-[70] flex flex-col bg-surface/[.98] backdrop-blur-xl lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="flex h-[68px] shrink-0 items-center justify-between px-5 pt-[env(safe-area-inset-top)]">
             <a href="#top" onClick={() => setOpen(false)} className="brand-badge font-display font-black text-lg text-ink tracking-tight">
               hilmi<span>.</span>
             </a>
             <button
               onClick={() => setOpen(false)}
               aria-label="Close menu"
-              className="w-11 h-11 rounded-full border border-line-strong flex items-center justify-center text-cotton"
+              className="w-12 h-12 rounded-full border border-line-strong flex items-center justify-center text-cotton"
             >
               <XIcon className="w-5 h-5" />
             </button>
@@ -1367,7 +1382,7 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
-                className={`flex items-center justify-between py-4 text-3xl font-display font-black tracking-tight border-b border-line ${
+                className={`flex min-h-[60px] items-center justify-between py-3 text-[1.7rem] font-display font-black tracking-tight border-b border-line ${
                   active === item.href.slice(1) ? 'text-primary-container' : 'text-cotton'
                 }`}
               >
@@ -1376,11 +1391,24 @@ function Navbar({ theme, onToggle, i18n }: { theme: string; onToggle: () => void
               </a>
             ))}
           </nav>
-          <div className="px-6 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label="Language">
+              {(['id', 'en'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => i18n.setChoice(code)}
+                  aria-pressed={i18n.lang === code}
+                  className={`min-h-12 rounded-full border-2 text-sm font-black ${i18n.lang === code ? 'border-ink bg-yellow text-ink' : 'border-line-strong text-on-surface-variant'}`}
+                >
+                  {code === 'id' ? 'Bahasa Indonesia' : 'English'}
+                </button>
+              ))}
+            </div>
             <a
               href="#contact"
               onClick={() => setOpen(false)}
-              className="flex h-[52px] items-center justify-center rounded-full border-2 border-ink bg-yellow text-ink font-display text-base font-black shadow-[4px_5px_0_var(--color-ink)]"
+              className="flex h-14 items-center justify-center rounded-full border-2 border-ink bg-yellow text-ink font-display text-base font-black shadow-[4px_5px_0_var(--color-ink)]"
             >
               <LocText idText="Rekrut saya" enText="Hire me" lang={i18n.lang} />
             </a>
@@ -1603,7 +1631,7 @@ function ParticlePortrait({ src, lang, reduced, active }: {
     if (w < 40 || h < 40) return;
     // Hard budget: narrow screens and low-core phones get half the field.
     const weak = window.innerWidth < 820 || (navigator.hardwareConcurrency || 8) <= 4;
-    const budget = weak ? 1600 : 3300;
+    const budget = weak ? 1150 : 3300;
     const dpr = Math.min(weak ? 1.25 : 1.5, window.devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -2187,7 +2215,7 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
 
   return (
     <div ref={stageRef} className="lanyard-stage" data-testid="lanyard-stage">
-      <style>{`.lanyard-stage{position:relative;height:clamp(580px,calc(150vw + 40px),676px)}
+      <style>{`.lanyard-stage{position:relative;height:clamp(500px,calc(138vw + 30px),676px)}@media(max-width:767px){.lanyard-stage{height:clamp(440px,calc(122vw + 20px),520px)}}
 .lanyard-strap{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1}
 .lanyard-band{stroke:url(#lanyard-strap-grad);stroke-linecap:round;opacity:0}
 .lanyard-weave{stroke:url(#lanyard-weave-grad);stroke-linecap:round;stroke-dasharray:3 4;opacity:0}
@@ -2195,7 +2223,7 @@ function LanyardCard({ profile, i18n }: { profile: Profile; i18n: I18n }) {
 .lanyard-strap-mark{position:absolute;top:0;left:0;z-index:2;pointer-events:none;font:900 13px/1 var(--font-space),sans-serif;letter-spacing:-.04em;color:rgba(255,255,255,.95);opacity:0;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 .lanyard-strap-mark span{color:#b8e62e}
 .lanyard-shadow{position:absolute;left:50%;bottom:26px;width:250px;height:34px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(5,4,14,.85),transparent 68%);filter:blur(7px);pointer-events:none;z-index:0;opacity:0}
-.lanyard-card{position:absolute;top:0;left:0;width:clamp(248px,72vw,302px);aspect-ratio:67/100;container-type:inline-size;cursor:grab;touch-action:pan-y;outline:none;will-change:transform;transform-origin:50% 0;user-select:none;-webkit-user-select:none;perspective:1150px;opacity:0}
+.lanyard-card{position:absolute;top:0;left:0;width:clamp(238px,68vw,302px);aspect-ratio:67/100;container-type:inline-size;cursor:grab;touch-action:pan-y;outline:none;will-change:transform;transform-origin:50% 0;user-select:none;-webkit-user-select:none;perspective:1150px;opacity:0}
 .lanyard-card:active{cursor:grabbing}
 .lanyard-card:focus-visible{filter:drop-shadow(0 0 3px var(--color-active))}
 .lanyard-clip{position:absolute;top:-8.2cqw;left:50%;transform:translateX(-50%);z-index:4;display:flex;flex-direction:column;align-items:center;pointer-events:none}
@@ -2363,7 +2391,7 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
     { key: 'status', label: <LocText idText="Status" enText="Status" lang={i18n.lang} />, value: <LocText idText={profile.status} enText={profile.statusEn} lang={i18n.lang} /> },
   ];
   return (
-    <section id="about" className="relative mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-36 scroll-mt-16 [overflow-x:clip]">
+    <section id="about" className="relative mx-auto max-w-6xl px-5 sm:px-8 py-16 sm:py-36 scroll-mt-16 [overflow-x:clip]">
       <SectionHeading
         index="01"
         kicker={i18n.tx('about.kicker')}
@@ -2371,7 +2399,7 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
         gradient={i18n.lang === 'id' ? ['kode'] : ['code']}
       />
 
-      <div className="grid lg:grid-cols-12 gap-12 lg:gap-10 items-start">
+      <div className="grid lg:grid-cols-12 gap-10 lg:gap-10 items-start">
         <Reveal delay={120} className="relative z-0 lg:col-span-7 lg:pt-4">
           <div className="about-copy space-y-5 text-on-surface-variant/90 leading-relaxed text-base sm:text-lg max-w-[62ch]">
             <p>
@@ -2382,7 +2410,7 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
             </p>
           </div>
 
-          <RevealGroup className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-8 mt-12" staggerMs={100}>
+          <RevealGroup className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-x-6 sm:gap-y-8 mt-9 sm:mt-12" staggerMs={100}>
             {STATS.map((s) => (s.label === 'Projects shipped' ? { ...s, to: projectCount } : s)).map((s) => (
               <div key={s.label} className="reveal-item stat-sticker">
                 <div className="font-display font-black text-3xl sm:text-4xl text-ink">
@@ -2399,14 +2427,14 @@ function About({ profile, i18n, projectCount }: { profile: Profile; i18n: I18n; 
         </Reveal>
       </div>
 
-      <Reveal delay={120} className="relative z-0 mt-12 lg:mt-14">
+      <Reveal delay={120} className="relative z-0 mt-8 lg:mt-14">
         <dl className="grid sm:grid-cols-3 border-t border-[color:var(--color-line-strong)]">
           {facts.map((f) => (
-            <div key={f.key} className="flex items-baseline justify-between gap-6 py-4 sm:block sm:py-5 sm:pr-8">
+            <div key={f.key} className="flex items-baseline justify-between gap-4 py-3.5 sm:block sm:py-5 sm:pr-8">
               <dt className="font-mono text-[10px] font-black tracking-[0.22em] text-on-surface-variant/70 uppercase">
                 {f.label}
               </dt>
-              <dd className="text-sm sm:text-base font-black text-right sm:text-left sm:mt-1.5 text-on-surface">
+              <dd className="min-w-0 text-sm sm:text-base font-black text-right sm:text-left sm:mt-1.5 text-on-surface [overflow-wrap:anywhere]">
                 {f.value}
               </dd>
             </div>
@@ -2746,8 +2774,8 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
   const vw = viewport.w || 640;
   const vh = viewport.h || 640;
   const isDesktopCam = vw >= 560;
-  const baseZoom = isDesktopCam ? 1.42 : 1.14;
-  const startZoom = isDesktopCam ? 1.08 : 0.94;
+  const baseZoom = isDesktopCam ? 1.42 : 1.0;
+  const startZoom = isDesktopCam ? 1.08 : 0.86;
   const fitZoom = Math.min(vw / 640, vh / 1060);
   const finale = reduced ? 0 : smoothstep((flow - 0.86) / 0.12);
   const zoom = reduced
@@ -2778,34 +2806,34 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
   const renderCardBody = (cardData: BentoCard, index: number, entering: boolean) => (
     <>
       <span aria-hidden="true" className={`block h-2.5 border-b-[3px] border-ink ${index % 2 ? 'bg-yellow' : 'bg-pink'}`} />
-      <div className="flex h-full flex-col p-4 sm:p-6 lg:p-7">
+      <div className="flex h-full flex-col p-3.5 sm:p-6 lg:p-7">
         <div className="flex items-start justify-between gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element -- local generated skill icon */}
-          <img src={cardData.img} alt="" draggable={false} style={entering ? { animationDelay: '0.05s' } : undefined} className="skill-card-icon h-14 w-14 scale-110 sm:h-20 sm:w-20 object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]" />
-          <span aria-hidden="true" className="font-display text-4xl font-black tracking-[-.08em] text-cotton/10">
+          <img src={cardData.img} alt="" draggable={false} style={entering ? { animationDelay: '0.05s' } : undefined} className="skill-card-icon h-10 w-10 scale-110 sm:h-20 sm:w-20 object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]" />
+          <span aria-hidden="true" className="font-display text-3xl sm:text-4xl font-black tracking-[-.08em] text-cotton/10">
             {String(index + 1).padStart(2, '0')}
           </span>
         </div>
-        <p style={entering ? { animationDelay: '0.22s' } : undefined} className="skill-card-rise mt-2 font-mono sm:mt-4 text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
+        <p style={entering ? { animationDelay: '0.22s' } : undefined} className="skill-card-rise mt-1 font-mono sm:mt-4 text-[10px] font-bold uppercase tracking-[.2em] text-cyan">
           <LocText idText={cardData.label.id} enText={cardData.label.en} lang={i18n.lang} />
         </p>
-        <h3 style={entering ? { animationDelay: '0.34s' } : undefined} className="skill-card-rise mt-1 font-display text-xl sm:mt-2 sm:text-2xl font-black tracking-tight text-cotton">
+        <h3 style={entering ? { animationDelay: '0.34s' } : undefined} className="skill-card-rise mt-0.5 font-display text-lg leading-tight sm:mt-2 sm:text-2xl font-black tracking-tight text-cotton">
           <LocText idText={cardData.title.id} enText={cardData.title.en} lang={i18n.lang} />
         </h3>
-        <p style={entering ? { animationDelay: '0.46s' } : undefined} className="skill-card-rise mt-2 text-[13px] leading-relaxed sm:mt-3 sm:text-sm text-on-surface-variant">
+        <p style={entering ? { animationDelay: '0.46s' } : undefined} className="skill-card-rise mt-1.5 line-clamp-2 text-[13px] leading-snug sm:mt-3 sm:line-clamp-none sm:leading-relaxed sm:text-sm text-on-surface-variant">
           <LocText idText={cardData.desc.id} enText={cardData.desc.en} lang={i18n.lang} />
         </p>
         {cardData.items ? (
-          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:mt-5 sm:gap-y-2.5">
+          <ul className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 sm:mt-5 sm:gap-x-4 sm:gap-y-2.5">
             {cardData.items.map((item, itemIndex) => (
-              <li key={typeof item === 'string' ? item : item.en} style={entering ? { animationDelay: `${0.56 + itemIndex * 0.09}s` } : undefined} className="skill-card-rise flex items-center gap-2 text-xs sm:gap-2.5 sm:text-sm text-on-surface-variant">
-                <CheckIcon className="h-4 w-4 shrink-0 text-primary-container" />
+              <li key={typeof item === 'string' ? item : item.en} style={entering ? { animationDelay: `${0.56 + itemIndex * 0.09}s` } : undefined} className="skill-card-rise flex items-start gap-1.5 text-[11px] leading-tight sm:items-center sm:gap-2.5 sm:text-sm text-on-surface-variant">
+                <CheckIcon className="mt-px h-3.5 w-3.5 shrink-0 text-primary-container sm:mt-0 sm:h-4 sm:w-4" />
                 <span>{typeof item === 'string' ? item : <LocText idText={item.id} enText={item.en} lang={i18n.lang} />}</span>
               </li>
             ))}
           </ul>
         ) : null}
-        <div style={entering ? { animationDelay: '0.78s' } : undefined} className="skill-card-rise mt-3 flex flex-wrap gap-2 sm:mt-6">
+        <div style={entering ? { animationDelay: '0.78s' } : undefined} className="skill-card-rise mt-2.5 flex flex-wrap gap-1.5 sm:mt-6 sm:gap-2">
           {cardData.chips.map((chip) => (
             <span key={chip} className="inline-flex items-center rounded-full border-2 border-ink bg-yellow px-2.5 py-1 text-[11px] font-black text-ink">
               {chip}
@@ -2816,7 +2844,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
           <a
             href={cardData.link.href}
             {...(cardData.link.external ? { target: '_blank', rel: 'noreferrer' } : {})}
-            className="mt-3 inline-flex min-h-10 sm:mt-5 sm:min-h-11 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+            className="mt-2.5 inline-flex min-h-11 w-fit sm:mt-5 items-center gap-1.5 rounded-full border-2 border-line-strong px-4 py-2 text-xs font-black text-cotton outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
           >
             <LocText idText={cardData.link.label.id} enText={cardData.link.label.en} lang={i18n.lang} /> ↗
           </a>
@@ -2834,7 +2862,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
     <div
       ref={trackRef}
       data-testid="skill-scrollstory"
-      className={reduced ? 'relative' : 'relative h-[470svh] lg:h-[510svh]'}
+      className={reduced ? 'relative' : 'relative h-[385svh] sm:h-[440svh] lg:h-[510svh]'}
     >
       <div
         data-testid="skill-pin"
@@ -2854,7 +2882,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
           className={
             reduced
               ? 'relative z-10 mx-auto max-w-6xl px-5 py-28 sm:px-8 sm:py-36'
-              : 'relative z-10 mx-auto flex h-full max-w-6xl flex-col px-5 pb-5 pt-24 sm:px-8 sm:pt-28'
+              : 'relative z-10 mx-auto flex h-full max-w-6xl flex-col px-4 pb-4 pt-[4.75rem] sm:px-8 sm:pb-5 sm:pt-28'
           }
         >
           <div
@@ -2877,7 +2905,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
             className={
               reduced
                 ? 'grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10'
-                : 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-none lg:gap-10'
+                : 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] gap-3 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-none lg:gap-10'
             }
           >
       <div
@@ -2962,7 +2990,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
               }}
             >
               <span
-                className={`relative grid h-[76px] w-[76px] place-items-center rounded-full border-[3px] p-1 transition-all duration-500 sm:h-[92px] sm:w-[92px] ${
+                className={`relative grid h-[68px] w-[68px] place-items-center rounded-full border-[3px] p-1 transition-all duration-500 sm:h-[92px] sm:w-[92px] ${
                   isActive
                     ? 'scale-110 border-[#c6ff33] bg-surface-container shadow-[0_0_0_6px_rgba(198,255,51,0.18),0_18px_36px_rgba(0,0,0,0.45)]'
                     : lit
@@ -2983,7 +3011,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
                 </span>
               </span>
               <span
-                className={`max-w-[130px] rounded-full px-2.5 py-1 text-center font-mono text-[9px] font-black uppercase leading-tight tracking-[.12em] backdrop-blur-sm transition-colors sm:text-[10px] ${
+                className={`max-w-[112px] rounded-full px-2 py-1 text-center font-mono text-[9px] font-black uppercase leading-tight tracking-[.1em] transition-colors sm:max-w-[130px] sm:px-2.5 sm:tracking-[.12em] sm:backdrop-blur-sm sm:text-[10px] ${
                   isActive ? 'bg-[#c6ff33] text-ink' : 'bg-black/45 text-white/85'
                 }`}
               >
@@ -3000,7 +3028,7 @@ function MagicBento({ i18n, heading }: { i18n: I18n; heading: ReactNode }) {
         className={
           reduced
             ? 'relative min-h-[560px] overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md sm:min-h-[600px]'
-            : 'relative max-h-[47svh] min-h-0 overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/90 shadow-[8px_10px_0_var(--color-ink)] backdrop-blur-md lg:max-h-none lg:h-full'
+            : 'relative max-h-[44svh] min-h-0 overflow-hidden rounded-[1.4rem] border-[3px] border-ink bg-surface-container/95 shadow-[6px_8px_0_var(--color-ink)] sm:rounded-[1.75rem] sm:bg-surface-container/90 sm:shadow-[8px_10px_0_var(--color-ink)] sm:backdrop-blur-md lg:max-h-none lg:h-full'
         }
       >
         {leaving !== null && leaving !== active ? (
@@ -3216,11 +3244,11 @@ function TechStack({ i18n, backdrop = false }: { i18n: I18n; backdrop?: boolean 
     const field = Array.from({ length: 72 }, (_, i) => icons[(i * 7 + Math.floor(i / 8) * 11) % icons.length]);
     return (
       <div aria-hidden="true" data-testid="skills-logo-backdrop" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="grid h-full w-full grid-cols-6 content-around gap-10 p-8 opacity-55 sm:grid-cols-8" style={{ filter: 'blur(7px) saturate(0.95) brightness(1.55)' }}>
+        <div className="skills-logo-field grid h-full w-full grid-cols-5 content-around gap-8 p-6 opacity-40 sm:grid-cols-8 sm:gap-10 sm:p-8 sm:opacity-55">
           {field.map((icon, i) => (
             <span key={i} className="flex items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element -- runtime icon CDN, decorative backdrop */}
-              <img src={icon.url} alt="" loading="lazy" draggable={false} className="h-14 w-14 object-contain sm:h-20 sm:w-20" />
+              <img src={icon.url} alt="" loading="lazy" draggable={false} className="h-11 w-11 object-contain sm:h-20 sm:w-20" />
             </span>
           ))}
         </div>
@@ -3368,10 +3396,10 @@ function GitHubContributions({ profile, i18n }: { profile: Profile; i18n: I18n }
 
   return (
     <section id="contributions" className="relative border-y border-line-strong scroll-mt-16">
-      <div className="mx-auto max-w-6xl px-5 py-24 sm:px-8 sm:py-32">
+      <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-32">
         <SectionHeading index="03" kicker={i18n.tx('activity.kicker')} title={i18n.tx('activity.title')} gradient={i18n.lang === 'id' ? ['publik'] : ['public']} />
         <PhysicsWrapper>
-          <div className="contribution-panel rounded-[1.75rem] border-[3px] border-ink bg-surface-container/80 p-5 sm:p-8">
+          <div className="contribution-panel rounded-[1.4rem] border-[3px] border-ink bg-surface-container/80 p-4 sm:rounded-[1.75rem] sm:p-8">
           <div className="flex flex-col gap-5 border-b border-line-strong pb-6 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="flex items-center gap-3 font-mono text-[10px] font-bold tracking-[.18em] text-cyan uppercase">
@@ -3469,14 +3497,14 @@ function Certificates({ i18n, onOpenDownloads }: { i18n: I18n; onOpenDownloads: 
   if (certificates?.length === 0) return null;
   return (
     <section id="certificates" className="relative border-y border-line-strong scroll-mt-16">
-      <div className="relative z-10 mx-auto max-w-6xl px-5 py-28 sm:px-8 sm:py-36">
+      <div className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-36">
         <SectionHeading index="04" kicker={i18n.tx('certs.kicker')} title={i18n.tx('certs.title')} gradient={i18n.lang === 'id' ? ['praktik'] : ['practice']} />
-        <p className="mb-12 max-w-xl text-base leading-relaxed text-on-surface-variant sm:text-lg"><LocText idText="Catatan ringkas kursus dan sertifikasi yang menjaga pekerjaan tetap berpijak pada sistem nyata, bukan sekadar layar yang dipoles." enText="A compact record of the courses and certifications that keep the work grounded in real systems, not just polished screens." lang={i18n.lang} /></p>
+        <p className="mb-8 max-w-xl text-[15px] leading-relaxed text-on-surface-variant sm:mb-12 sm:text-lg"><LocText idText="Catatan ringkas kursus dan sertifikasi yang menjaga pekerjaan tetap berpijak pada sistem nyata, bukan sekadar layar yang dipoles." enText="A compact record of the courses and certifications that keep the work grounded in real systems, not just polished screens." lang={i18n.lang} /></p>
         {certificates === null ? <div className="py-10 font-mono text-xs text-on-surface-variant/60">LOADING CREDENTIALS…</div> : <div className="grid gap-5 md:grid-cols-2">{certificates.map((certificate, index) => {
           const isPdf = certificate.name.toLowerCase().endsWith('.pdf');
-          return <Reveal key={certificate.name} delay={index * 80}><article className="certificate-card group relative overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-surface-container/80 p-5 sm:p-6">
-            <div className="certificate-preview relative mb-6 flex aspect-[16/9] items-center justify-center overflow-hidden rounded-xl border-2 border-ink bg-surface"><span className="certificate-watermark" aria-hidden="true">{isPdf ? 'PDF' : 'CERT'}</span>{isPdf ? <div className="relative z-[1] text-center"><div className="font-display text-5xl font-black text-pink">PDF</div><div className="mt-2 font-mono text-[10px] tracking-[.2em] text-on-surface-variant">CREDENTIAL FILE</div></div> : <img src={certificate.url} alt={`${certificate.title || 'Certificate'} preview`} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />}</div>
-            <div className="flex items-start justify-between gap-4"><div><p className="font-mono text-[10px] font-bold tracking-[.18em] text-cyan">{certificate.issuer || (i18n.lang === 'id' ? 'SERTIFIKASI' : 'CERTIFICATION')} {certificate.year ? `· ${certificate.year}` : ''}</p><h3 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton"><LocText idText={certificate.title || toTitle(certificate.name)} enText={certificate.titleEn} lang={i18n.lang} /></h3></div><span className="certificate-mark" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span></div>{certificate.desc ? <p className="mt-4 text-sm leading-relaxed text-on-surface-variant"><LocText idText={certificate.desc} enText={certificate.descEn} lang={i18n.lang} /></p> : null}<div className="mt-6 flex flex-wrap gap-3"><button type="button" onClick={(event) => onOpenDownloads(`cert:${certificate.name}`, event.currentTarget)} className="cartoon-button inline-flex min-h-11 items-center rounded-full px-4 py-2 text-xs font-black"><LocText idText="Unduh sertifikat" enText="Download certificate" lang={i18n.lang} /></button>{certificate.verifyUrl ? <a href={certificate.verifyUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 py-2 text-xs font-bold text-cyan hover:border-cyan"><LocText idText="Verifikasi kredensial" enText="Verify credential" lang={i18n.lang} /></a> : null}</div>
+          return <Reveal key={certificate.name} delay={index * 80}><article className="certificate-card group relative overflow-hidden rounded-[1.4rem] border-[3px] border-ink bg-surface-container/80 p-4 sm:rounded-[1.75rem] sm:p-6">
+            <div className="certificate-preview relative mb-5 flex aspect-[16/10] items-center justify-center overflow-hidden rounded-xl border-2 border-ink bg-surface sm:mb-6 sm:aspect-[16/9]"><span className="certificate-watermark" aria-hidden="true">{isPdf ? 'PDF' : 'CERT'}</span>{isPdf ? <div className="relative z-[1] text-center"><div className="font-display text-5xl font-black text-pink">PDF</div><div className="mt-2 font-mono text-[10px] tracking-[.2em] text-on-surface-variant">CREDENTIAL FILE</div></div> : <img src={certificate.url} alt={`${certificate.title || 'Certificate'} preview`} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />}</div>
+            <div className="flex items-start justify-between gap-4"><div><p className="font-mono text-[10px] font-bold tracking-[.18em] text-cyan">{certificate.issuer || (i18n.lang === 'id' ? 'SERTIFIKASI' : 'CERTIFICATION')} {certificate.year ? `· ${certificate.year}` : ''}</p><h3 className="mt-2 font-display text-2xl font-black tracking-tight text-cotton"><LocText idText={certificate.title || toTitle(certificate.name)} enText={certificate.titleEn} lang={i18n.lang} /></h3></div><span className="certificate-mark" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span></div>{certificate.desc ? <p className="mt-4 text-sm leading-relaxed text-on-surface-variant"><LocText idText={certificate.desc} enText={certificate.descEn} lang={i18n.lang} /></p> : null}<div className="mt-6 flex flex-wrap gap-3"><button type="button" onClick={(event) => onOpenDownloads(`cert:${certificate.name}`, event.currentTarget)} className="cartoon-button inline-flex min-h-12 items-center rounded-full px-5 py-2 text-xs font-black"><LocText idText="Unduh sertifikat" enText="Download certificate" lang={i18n.lang} /></button>{certificate.verifyUrl ? <a href={certificate.verifyUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 py-2 text-xs font-bold text-cyan hover:border-cyan"><LocText idText="Verifikasi kredensial" enText="Verify credential" lang={i18n.lang} /></a> : null}</div>
           </article></Reveal>;
         })}</div>}
       </div>
@@ -3647,7 +3675,7 @@ function DownloadFolderPopup({ i18n, profile, focusKey, onClose }: { i18n: I18n;
             ))}
           </div>
         ) : null}
-        <p className="folder-popup-hint">{id ? 'Klik kertasnya untuk mengunduh · Esc untuk menutup' : 'Click a paper to download · Esc to close'}</p>
+        <p className="folder-popup-hint">{id ? 'Ketuk kertasnya untuk mengunduh' : 'Tap a paper to download'}</p>
       </div>
     </div>
   );
@@ -3941,7 +3969,7 @@ function ProjectsBackdrop({ images, accent }: { images: BackdropImage[]; accent:
         /* Frame-rate independent drift: ~50px/sec base, eased scroll
            contribution so neither ever steps or jumps. */
         const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
-        driftRef.current += dt * 50;
+        driftRef.current += dt * (window.innerWidth < 768 ? 26 : 50);
         const rect = root.getBoundingClientRect();
         const vh = window.innerHeight;
         const progress = clamp01((vh - rect.top) / Math.max(1, rect.height + vh));
@@ -3974,7 +4002,7 @@ function ProjectsBackdrop({ images, accent }: { images: BackdropImage[]; accent:
         style={{ background: `radial-gradient(52% 30% at 50% 46%, ${accent}2e, transparent 70%)` }}
       />
       {/* Single tilted plane: all rows parallel, uniform plates and gaps. */}
-      <div className="absolute inset-[-6%_-4%] opacity-75 [filter:blur(3px)_grayscale(18%)_saturate(1.05)] sm:opacity-[0.58]" style={{ transform: 'rotate(-4deg)' }}>
+      <div className="absolute inset-[-6%_-4%] opacity-40 [filter:blur(2px)_grayscale(25%)_saturate(0.95)] sm:opacity-[0.58] sm:[filter:blur(3px)_grayscale(18%)_saturate(1.05)]" style={{ transform: 'rotate(-4deg)' }}>
         {BACKDROP_ROWS.map((cfg, rowIndex) => {
           const seq = backdropSequence(images, rowIndex);
           return (
@@ -3982,14 +4010,14 @@ function ProjectsBackdrop({ images, accent }: { images: BackdropImage[]; accent:
               key={rowIndex}
               ref={(el) => { rowRefs.current[rowIndex] = el; }}
               data-backdrop-row={rowIndex}
-              className="absolute left-[-10%] flex w-max origin-left gap-4 will-change-transform"
+              className={`absolute left-[-10%] w-max origin-left gap-4 will-change-transform ${rowIndex > 2 ? 'hidden sm:flex' : 'flex'}`}
               style={{ top: cfg.top, opacity: cfg.opacity, transform: `scale(${cfg.scale})` }}
             >
               {[...seq, ...seq].map((image, i) => (
                 <span
                   key={`${image.src}-${i}`}
                   data-backdrop-source={image.source}
-                  className="block aspect-[16/10] w-[132px] shrink-0 overflow-hidden rounded-lg border border-line-strong sm:w-[188px] lg:w-[220px]"
+                  className="block aspect-[16/10] w-[104px] shrink-0 overflow-hidden rounded-lg border border-line-strong sm:w-[188px] lg:w-[220px]"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- decorative reuse of site imagery */}
                   <img src={image.src} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
@@ -4173,9 +4201,10 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
           // Auto-slide: idle and visible. Ping-pongs at the ends; scroll,
           // drag or keyboard focus pause it and user input wins. Hover alone
           // does not pause it — a resting cursor should not freeze the reel.
-          const idle = now - lastInteractRef.current > 3500 && now - lastScrollRef.current > 3500;
+          const idleMs = window.innerWidth < 768 ? 6000 : 3500;
+          const idle = now - lastInteractRef.current > idleMs && now - lastScrollRef.current > idleMs;
           if (idle && !focusRef.current && total > 1) {
-            offsetTargetRef.current = clampOffset(offsetTargetRef.current + autoDirRef.current * dt * 0.24);
+            offsetTargetRef.current = clampOffset(offsetTargetRef.current + autoDirRef.current * dt * (window.innerWidth < 768 ? 0.13 : 0.24));
             if (offsetTargetRef.current >= total - 1 && autoDirRef.current === 1) {
               autoDirRef.current = -1;
               lastInteractRef.current = now - 1500; // brief pause at the end
@@ -4198,7 +4227,8 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
       prevOffset = offsetRef.current;
       velSmoothRef.current += (vel - velSmoothRef.current) * 0.35;
       const speed = Math.abs(velSmoothRef.current);
-      const blur = Math.max(0, Math.min(6, (speed - 0.9) * 2.4));
+      const blurCap = window.innerWidth < 768 ? 3 : 6;
+      const blur = Math.max(0, Math.min(blurCap, (speed - 0.9) * 2.4));
       const track = trackRef.current;
       if (track && Math.abs(blur - blurRef.current) > 0.12) {
         blurRef.current = blur;
@@ -4313,17 +4343,17 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
   const current = projects[Math.min(center, total - 1)];
 
   return (
-    <div ref={sectionRef} className="relative h-[230svh] motion-reduce:h-auto sm:h-[260svh] lg:h-[300svh]">
+    <div ref={sectionRef} className="relative h-[185svh] motion-reduce:h-auto sm:h-[260svh] lg:h-[300svh]">
     {/* No card wrapper: the reel breaks out to the full viewport width and
         floats directly on the section background while this block sticks;
         page scroll scrubs 01 → last, then the section releases. */}
-    <div ref={stickyRef} className="sticky top-14 ml-[calc(50%-50vw)] w-screen max-w-none motion-reduce:static motion-reduce:ml-0 motion-reduce:w-auto sm:top-20 lg:top-24">
+    <div ref={stickyRef} className="sticky top-[4.25rem] ml-[calc(50%-50vw)] w-screen max-w-none motion-reduce:static motion-reduce:ml-0 motion-reduce:w-auto sm:top-20 lg:top-24">
     <div
       ref={panelRef}
       role="region"
       aria-roledescription="carousel"
       aria-label={i18n.lang === 'id' ? 'Galeri proyek GitHub, geser untuk menjelajah' : 'GitHub project gallery, drag to explore'}
-      className="relative h-[400px] select-none overflow-hidden [--gs:228px] sm:h-[500px] sm:[--gs:300px] lg:h-[560px] lg:[--gs:352px]"
+      className="relative h-[332px] select-none overflow-hidden [--gs:198px] min-[400px]:h-[356px] sm:h-[500px] sm:[--gs:300px] lg:h-[560px] lg:[--gs:352px]"
       onMouseEnter={() => { hoverRef.current = true; }}
       onMouseLeave={() => { hoverRef.current = false; lastInteractRef.current = performance.now(); }}
       onFocus={() => { focusRef.current = true; }}
@@ -4364,7 +4394,7 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
               aria-hidden={!isCenter}
               aria-label={`${p.title} — ${i18n.lang === 'id' ? 'buka di GitHub' : 'open on GitHub'}`}
               onClick={(e) => onCardClick(e, i)}
-              className="absolute left-1/2 top-[44%] block w-[min(80vw,380px)] sm:w-[430px] lg:w-[470px] overflow-hidden rounded-[1.15rem] border-[3px] border-ink bg-[#15151d] text-white outline-none will-change-transform transition-[box-shadow] duration-300 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+              className="absolute left-1/2 top-[45%] block w-[min(74vw,320px)] sm:w-[430px] lg:w-[470px] overflow-hidden rounded-[1.05rem] border-[3px] border-ink bg-[#15151d] text-white outline-none will-change-transform transition-[box-shadow] duration-300 focus-visible:ring-4 focus-visible:ring-[#c6ff33] sm:rounded-[1.15rem]"
               style={{ transform: initialTransform(i), zIndex: 100 - Math.round(Math.abs(wrapDelta(i)) * 10) }}
             >
               <span className="relative block aspect-[16/10] overflow-hidden border-b-[3px] border-ink">
@@ -4378,11 +4408,11 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
                   className="h-full w-full object-cover"
                 />
               </span>
-              <span className="block px-4 pb-4 pt-3">
+              <span className="block px-3.5 pb-3.5 pt-2.5 sm:px-4 sm:pb-4 sm:pt-3">
                 <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border-2 border-ink bg-yellow px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-[.12em] text-ink">
                   {String(i + 1).padStart(2, '0')} · <LocText idText={p.category.id} enText={p.category.en} lang={i18n.lang} />
                 </span>
-                <span className="mt-2 block truncate font-display text-xl font-black tracking-tight sm:text-2xl">{p.title}</span>
+                <span className="mt-1.5 block truncate font-display text-lg font-black tracking-tight sm:mt-2 sm:text-2xl">{p.title}</span>
               </span>
             </a>
           );
@@ -4399,14 +4429,14 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
           lang={i18n.lang}
         />
       </p>
-      <div className="absolute bottom-4 right-5 z-[130] flex gap-2 sm:bottom-5 sm:right-8">
+      <div className="absolute bottom-3 right-4 z-[130] flex gap-2 sm:bottom-5 sm:right-8">
         <button
           type="button"
           aria-label={i18n.lang === 'id' ? 'Proyek sebelumnya' : 'Previous project'}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => step(-1)}
           disabled={center === 0}
-          className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-cotton disabled:opacity-35 text-lg font-black text-surface shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+          className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-ink bg-cotton disabled:opacity-35 sm:h-11 sm:w-11 text-lg font-black text-surface shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
         >
           ←
         </button>
@@ -4416,7 +4446,7 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => step(1)}
           disabled={center === total - 1}
-          className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-ink bg-yellow disabled:opacity-35 text-lg font-black text-ink shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-white"
+          className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-ink bg-yellow disabled:opacity-35 sm:h-11 sm:w-11 text-lg font-black text-ink shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-white"
         >
           →
         </button>
@@ -4426,15 +4456,15 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
     {/* Detail for the centred project, merged into the section (no card):
         a hairline, type, chips and buttons on the section background.
         Fixed minimum height so swapping projects never shifts layout. */}
-    <div className="mx-auto w-full max-w-6xl px-5 pb-2 pt-5 text-on-surface sm:px-8 sm:pt-6" aria-live="polite">
-      <div key={current.slug} className="flex min-h-[252px] flex-col justify-center border-t border-line-strong pt-6 [animation:image-arrive_.45s_ease_both] motion-reduce:[animation:none] sm:min-h-[214px] md:min-h-[196px]">
-        <div className="grid items-end gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
+    <div className="mx-auto w-full max-w-6xl px-5 pb-1 pt-3 text-on-surface sm:px-8 sm:pb-2 sm:pt-6" aria-live="polite">
+      <div key={current.slug} className="flex min-h-[228px] flex-col justify-center border-t border-line-strong pt-4 [animation:image-arrive_.45s_ease_both] motion-reduce:[animation:none] sm:min-h-[214px] sm:pt-6 md:min-h-[196px]">
+        <div className="grid items-end gap-4 sm:gap-6 md:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <p className="font-mono text-[11px] font-bold uppercase tracking-[.2em] text-cyan">
               {String(Math.min(center, total - 1) + 1).padStart(2, '0')} · <LocText idText={current.category.id} enText={current.category.en} lang={i18n.lang} />
             </p>
-            <h4 className="mt-2 font-display text-3xl font-black tracking-tight sm:text-4xl">{current.title}</h4>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-on-surface-variant sm:text-base">
+            <h4 className="mt-1.5 font-display text-[1.55rem] leading-tight font-black tracking-tight sm:mt-2 sm:text-4xl">{current.title}</h4>
+            <p className="mt-2 line-clamp-3 max-w-2xl text-sm leading-relaxed text-on-surface-variant sm:mt-3 sm:line-clamp-none sm:text-base">
               <LocText idText={current.desc.id} enText={current.desc.en} lang={i18n.lang} />
             </p>
             {current.note ? (
@@ -4456,7 +4486,7 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
                 href={current.github}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-11 items-center rounded-full border-2 border-ink bg-cotton px-5 py-2.5 text-xs font-black text-surface shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+                className="inline-flex min-h-12 items-center rounded-full border-2 border-ink bg-cotton px-5 py-2.5 text-xs font-black text-surface shadow-[3px_4px_0_rgba(0,0,0,0.85)] outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-[#c6ff33] sm:min-h-11"
               >
                 GitHub ↗
               </a>
@@ -4465,7 +4495,7 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
                   href={current.live}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex min-h-11 items-center rounded-full border-2 border-line-strong px-5 py-2.5 text-xs font-black text-on-surface outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33]"
+                  className="inline-flex min-h-12 items-center rounded-full border-2 border-line-strong px-5 py-2.5 text-xs font-black text-on-surface outline-none transition-colors hover:border-cyan hover:text-cyan focus-visible:ring-4 focus-visible:ring-[#c6ff33] sm:min-h-11"
                 >
                   Live ↗
                 </a>
@@ -4473,7 +4503,7 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
             </div>
           </div>
         </div>
-        <div className="mt-5 flex gap-1.5" role="group" aria-label={i18n.lang === 'id' ? 'Lompat ke proyek' : 'Jump to project'}>
+        <div className="mt-3 flex gap-1.5 sm:mt-5" role="group" aria-label={i18n.lang === 'id' ? 'Lompat ke proyek' : 'Jump to project'}>
           {projects.map((p, i) => (
             <button
               key={p.slug}
@@ -4481,7 +4511,7 @@ function GithubProjectGallery({ i18n, projects, onCenterChange }: { i18n: I18n; 
               onClick={() => goTo(i)}
               aria-label={`${i + 1}. ${p.title}`}
               aria-current={i === center ? 'true' : undefined}
-              className="group flex h-9 flex-1 items-center outline-none sm:h-11 focus-visible:ring-2 focus-visible:ring-[#c6ff33]"
+              className="group flex h-11 flex-1 items-center outline-none focus-visible:ring-2 focus-visible:ring-[#c6ff33]"
             >
               <span
                 className="block w-full rounded-full transition-all duration-300"
@@ -4540,7 +4570,7 @@ function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubPro
   }, []);
 
   return (
-    <section id="projects" className="relative mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-36 scroll-mt-16">
+    <section id="projects" className="relative mx-auto max-w-6xl px-5 sm:px-8 py-16 sm:py-36 scroll-mt-16">
       <ProjectsBackdrop
         images={buildBackdropPool(projects, githubProjects, worldScenes)}
         accent={GALLERY_ACCENTS[galleryCenter % GALLERY_ACCENTS.length]}
@@ -4553,10 +4583,10 @@ function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubPro
         gradient={i18n.lang === 'id' ? ['rilis'] : ['lately']}
       />
 
-      <div ref={listRef} className="space-y-24 sm:space-y-32">
+      <div ref={listRef} className="space-y-16 sm:space-y-32">
         {projects?.map((p, i) => (
           <Reveal key={p.name} delay={60}>
-            <article className="project-row group relative grid lg:grid-cols-2 gap-8 lg:gap-16 items-center">
+            <article className="project-row group relative grid lg:grid-cols-2 gap-6 lg:gap-16 items-center">
               <div className={`relative ${i % 2 === 1 ? 'lg:order-2' : ''}`}>
                 <div
                   className={`project-backdrop absolute -inset-3 rounded-[1.75rem] border-[3px] border-ink pointer-events-none transition-transform duration-700 group-hover:rotate-0 project-backdrop-${(i % 3) + 1}`}
@@ -4588,11 +4618,11 @@ function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubPro
                   <span className="h-px w-10 bg-line-strong" aria-hidden="true" />
                   <span><LocText idText={p.title || toTitle(p.name)} enText={p.titleEn} lang={i18n.lang} /></span>
                 </div>
-                <h3 className="font-display font-black tracking-[-0.035em] text-3xl sm:text-4xl text-cotton mb-4">
+                <h3 className="font-display font-black tracking-[-0.035em] text-[1.65rem] leading-tight sm:text-4xl text-cotton mb-3 sm:mb-4">
                   <LocText idText={p.title || toTitle(p.name)} enText={p.titleEn} lang={i18n.lang} />
                 </h3>
                 {p.desc && (
-                  <p className="text-on-surface-variant/90 leading-relaxed mb-7 max-w-md text-base sm:text-lg"><LocText idText={p.desc} enText={p.descEn} lang={i18n.lang} /></p>
+                  <p className="text-on-surface-variant/90 leading-relaxed mb-5 max-w-md text-[15px] sm:mb-7 sm:text-lg"><LocText idText={p.desc} enText={p.descEn} lang={i18n.lang} /></p>
                 )}
                 {p.techStack?.length ? (
                   <div className="flex flex-wrap gap-2" aria-label="Project technology stack">
@@ -4637,8 +4667,8 @@ function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubPro
       </div>
 
       {githubProjects.length > 0 ? (
-      <div className="mt-28 sm:mt-36">
-        <div className="mb-10 grid items-start gap-6 lg:grid-cols-[1fr_auto] lg:gap-10">
+      <div className="mt-16 sm:mt-36">
+        <div className="mb-6 grid items-start gap-4 sm:mb-10 sm:gap-6 lg:grid-cols-[1fr_auto] lg:gap-10">
           <div>
             <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-on-surface-variant/70 uppercase">
               <LocText idText="Semua proyek GitHub" enText="All GitHub projects" lang={i18n.lang} />
@@ -4910,7 +4940,7 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
       prevPos = posRef.current;
       velSmoothRef.current += (vel - velSmoothRef.current) * 0.35;
       const speed = Math.abs(velSmoothRef.current);
-      blurRef.current = Math.max(0, Math.min(6, (speed - 0.55) * 2.6));
+      blurRef.current = Math.max(0, Math.min(window.innerWidth < 768 ? 3 : 6, (speed - 0.55) * 2.6));
       const layer = cardsLayerRef.current;
       if (layer) {
         if (blurRef.current < 0.15) {
@@ -5021,12 +5051,12 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
       <div ref={stickyRef} className="world-sticky sticky top-0 h-svh overflow-hidden">
         <div className="absolute inset-0 world-grid pointer-events-none" aria-hidden="true" />
         <div ref={glowRef} className="world-glow" aria-hidden="true" />
-        <div className="absolute left-5 sm:left-8 top-20 sm:top-24 z-30 flex items-center gap-4 font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em] text-on-surface-variant">
+        <div className="absolute left-5 sm:left-8 top-[4.75rem] sm:top-24 z-30 flex items-center gap-3 sm:gap-4 font-mono text-[10px] sm:text-xs font-bold tracking-[0.2em] sm:tracking-[0.22em] text-on-surface-variant">
           <span className="text-yellow">06</span>
           <span><LocText idText="JELAJAHI DUNIA" enText="SCROLL THE WORLD" lang={i18n.lang} /></span>
           <span className="hidden sm:block w-24 h-px bg-line-strong" />
         </div>
-        <div className="absolute right-5 sm:right-8 top-20 sm:top-24 z-30 font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em] text-on-surface-variant" aria-hidden="true">
+        <div className="absolute right-5 sm:right-8 top-[4.75rem] sm:top-24 z-30 font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em] text-on-surface-variant" aria-hidden="true">
           {String(active + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
         </div>
 
@@ -5035,7 +5065,7 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
           role="region"
           aria-roledescription="carousel"
           aria-label={i18n.lang === 'id' ? 'Jelajahi dunia, dinding galeri melengkung. Seret atau gunakan tombol panah.' : 'Scroll the world, a curved gallery wall. Drag or use the arrow keys.'}
-          className="world-stage absolute inset-0 select-none [--ws:62vw] sm:[--ws:400px] lg:[--ws:470px] xl:[--ws:520px]"
+          className="world-stage absolute inset-0 select-none [--ws:56vw] sm:[--ws:400px] lg:[--ws:470px] xl:[--ws:520px]"
           onFocus={() => { focusRef.current = true; }}
           onBlur={() => { focusRef.current = false; lastInteractRef.current = performance.now(); }}
         >
@@ -5085,15 +5115,15 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
 
           <div ref={introRef} className="world-intro">
             <span className="world-kicker"><LocText idText={section.kicker.id} enText={section.kicker.en} lang={i18n.lang} /></span>
-            <h2 className="font-display font-black tracking-[-0.055em] text-[clamp(2.7rem,6.5vw,5.6rem)] leading-[.92] text-cotton mt-5">
+            <h2 className="font-display font-black tracking-[-0.05em] text-[clamp(2.35rem,11vw,5.6rem)] leading-[.95] text-cotton mt-4 sm:mt-5">
               {section.headingEdited
                 ? <span className="whitespace-pre-line"><LocText idText={section.heading.id} enText={section.heading.en} lang={i18n.lang} /></span>
                 : i18n.lang === 'id' ? <>KERJA<br />NYATA.<br /><span className="text-pink">DUNIA</span> NYATA.</> : i18n.lang === 'en' ? <>REAL<br />WORK.<br /><span className="text-pink">REAL</span> WORLD.</> : <LocText idText={section.heading.id} enText={section.heading.en} lang={i18n.lang} />}
             </h2>
-            <p className="mt-6 max-w-md text-on-surface-variant text-base sm:text-lg leading-relaxed">
+            <p className="mt-4 max-w-[19rem] text-on-surface-variant text-[15px] sm:mt-6 sm:max-w-md sm:text-lg leading-relaxed">
               <LocText idText={section.intro.id} enText={section.intro.en} lang={i18n.lang} />
             </p>
-            <div className="mt-7 flex items-center gap-3 font-mono text-[11px] font-bold tracking-[.18em] text-cyan">
+            <div className="mt-5 flex items-center gap-3 font-mono text-[11px] font-bold tracking-[.18em] text-cyan sm:mt-7">
               <LocText idText="TERUS GULIR" enText="KEEP SCROLLING" lang={i18n.lang} /> <span className="text-2xl">→</span>
             </div>
           </div>
@@ -5130,7 +5160,7 @@ function WorldScroll({ i18n, section, scenes }: { i18n: I18n; section: ResolvedW
           <button type="button" onClick={() => step(-1)} aria-label={i18n.lang === 'id' ? 'Scene sebelumnya' : 'Previous scene'} className="world-nav-btn">←</button>
           <button type="button" onClick={() => step(1)} aria-label={i18n.lang === 'id' ? 'Scene berikutnya' : 'Next scene'} className="world-nav-btn">→</button>
         </div>
-        <div className="world-progress-wrap absolute bottom-5 left-[7vw] right-[7vw] h-1 rounded-full bg-line-strong overflow-hidden">
+        <div className="world-progress-wrap absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-5 right-5 h-1 rounded-full bg-line-strong overflow-hidden sm:bottom-5 sm:left-[7vw] sm:right-[7vw]">
           <div ref={progressRef} className="world-progress h-full origin-left" style={{ transform: 'scaleX(0)' }} />
         </div>
       </div>
@@ -5150,7 +5180,7 @@ function Contact({ profile, i18n, onOpenDownloads }: { profile: Profile; i18n: I
   ].filter((social) => Boolean(social.href));
   return (
     <section id="contact" className="relative border-t border-line-strong scroll-mt-16">
-      <div className="mx-auto max-w-6xl px-5 sm:px-8 py-28 sm:py-40">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 py-16 sm:py-40">
         <SectionHeading
           index="07"
           kicker={i18n.tx('contact.kicker')}
@@ -5159,14 +5189,14 @@ function Contact({ profile, i18n, onOpenDownloads }: { profile: Profile; i18n: I
         />
 
         <Reveal delay={120}>
-          <CursorSpotlight className="contact-card relative rounded-[2rem] border-[4px] border-ink bg-cyan p-8 sm:p-12 grid lg:grid-cols-[1fr_.82fr] items-center gap-8 overflow-hidden text-ink">
+          <CursorSpotlight className="contact-card relative rounded-[1.6rem] border-[3px] border-ink bg-cyan p-6 sm:rounded-[2rem] sm:border-[4px] sm:p-12 grid lg:grid-cols-[1fr_.82fr] items-center gap-6 sm:gap-8 overflow-hidden text-ink">
             <div
               className="absolute -top-24 -right-24 w-72 h-72 rounded-full pointer-events-none"
               style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--color-primary-container) 16%, transparent) 0%, transparent 68%)' }}
               aria-hidden="true"
             />
             <div className="relative z-[3] max-w-xl">
-              <p className="text-ink/80 font-medium text-lg leading-relaxed mb-8">
+              <p className="text-ink/80 font-medium text-base leading-relaxed mb-6 sm:text-lg sm:mb-8">
                 <LocText idText={profile.availability} enText={profile.availabilityEn} lang={i18n.lang} />
               </p>
               <div className="flex flex-wrap gap-3">
@@ -5176,7 +5206,7 @@ function Contact({ profile, i18n, onOpenDownloads }: { profile: Profile; i18n: I
                     href={s.href}
                     target={s.href.startsWith('http') ? '_blank' : undefined}
                     rel={s.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-                    className="inline-flex items-center gap-2.5 rounded-full border-2 border-ink bg-cotton px-5 py-2.5 text-sm font-black text-ink shadow-[3px_4px_0_var(--color-ink)] hover:-translate-y-1 transition-transform"
+                    className="inline-flex min-h-12 items-center gap-2.5 rounded-full border-2 border-ink bg-cotton px-5 py-2.5 text-sm font-black text-ink shadow-[3px_4px_0_var(--color-ink)] hover:-translate-y-1 transition-transform"
                   >
                     {s.icon}
                     {s.label}
@@ -5204,7 +5234,7 @@ function Contact({ profile, i18n, onOpenDownloads }: { profile: Profile; i18n: I
               <Magnetic strength={0.25}>
                 <a
                   href={profile.email ? `mailto:${profile.email}` : '#contact'}
-                  className="cartoon-button cartoon-button-primary group relative inline-flex items-center gap-3 rounded-full px-8 py-5 text-base font-black"
+                  className="cartoon-button cartoon-button-primary group relative inline-flex min-h-14 items-center gap-3 rounded-full px-7 py-4 text-base font-black sm:px-8 sm:py-5"
                 >
                   Start a conversation
                   <ArrowUpRightIcon className="w-5 h-5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
