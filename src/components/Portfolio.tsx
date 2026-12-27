@@ -4792,6 +4792,73 @@ function Projects({ i18n, githubProjects, worldScenes }: { i18n: I18n; githubPro
 
         <GithubProjectGallery i18n={i18n} projects={githubProjects} onCenterChange={setGalleryCenter} />
 
+        {/* Crawlable, human-visible index of the same visible projects.
+            The gallery cards for non-centred projects are aria-hidden, so
+            this list is the plain route to every repo for visitors (and
+            search engines) that do not scrub the pinned gallery. It uses
+            the exact same resolved list, so admin hidden/order overrides
+            apply here too. */}
+        <nav aria-label={i18n.lang === 'id' ? 'Indeks proyek GitHub' : 'GitHub project index'} className="mt-14 sm:mt-20">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+            <h4 className="font-display text-2xl font-black tracking-[-0.03em] text-cotton">
+              <LocText idText="Indeks proyek" enText="Project index" lang={i18n.lang} />
+            </h4>
+            <p className="text-sm text-on-surface-variant/80">
+              <LocText
+                idText="Langsung ke repo GitHub tiap proyek, tanpa scroll galeri."
+                enText="Jump straight to each project's GitHub repo, no gallery scrolling needed."
+                lang={i18n.lang}
+              />
+            </p>
+          </div>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {githubProjects.map((project, i) => (
+              <li
+                key={project.slug}
+                className="flex min-w-0 flex-col rounded-2xl border-2 border-line-strong bg-surface-container/60 p-4 transition-colors hover:border-lime sm:p-5"
+              >
+                <div className="mb-2 flex items-center justify-between gap-3 font-mono text-[11px] font-bold tracking-[0.18em] text-on-surface-variant/70 uppercase">
+                  <span>{String(i + 1).padStart(2, '0')}</span>
+                  <span className="truncate">
+                    <LocText idText={project.category.id} enText={project.category.en} lang={i18n.lang} />
+                  </span>
+                </div>
+                <h5 className="font-display text-lg font-black tracking-tight text-cotton">
+                  <a
+                    href={project.github}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline decoration-lime decoration-2 underline-offset-4 outline-none transition-colors hover:text-lime focus-visible:ring-2 focus-visible:ring-lime"
+                  >
+                    {project.title}
+                  </a>
+                </h5>
+                <p className="mt-1.5 text-sm leading-relaxed text-on-surface-variant/90">
+                  <LocText idText={project.desc.id} enText={project.desc.en} lang={i18n.lang} />
+                </p>
+                {project.note ? (
+                  <p className="mt-1.5 text-xs leading-relaxed text-on-surface-variant/70 italic">
+                    <LocText idText={project.note.id} enText={project.note.en} lang={i18n.lang} />
+                  </p>
+                ) : null}
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-3 text-xs text-on-surface-variant/70">
+                  <span className="font-mono">{project.tech.join(' · ')}</span>
+                  {project.live && project.live !== project.github ? (
+                    <a
+                      href={project.live}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-cotton underline decoration-lime decoration-2 underline-offset-4 outline-none hover:text-lime focus-visible:ring-2 focus-visible:ring-lime"
+                    >
+                      <LocText idText="Lihat live" enText="View live" lang={i18n.lang} />
+                    </a>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
       </div>
       ) : null}
       </div>
