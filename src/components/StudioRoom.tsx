@@ -16,15 +16,41 @@ type Tech = { slug: string; label: string; hex: string; url?: string };
 type Contrib = { total: number | null; cells: { date: string; level: number; week: number; day: number }[] };
 
 const LABELS: Record<HotspotId, { id: string; en: string; kicker: { id: string; en: string } }> = {
-  about: { id: 'Tentang', en: 'About', kicker: { id: 'Kursi studio', en: 'Studio chair' } },
-  projects: { id: 'Proyek', en: 'Projects', kicker: { id: 'Meja kerja', en: 'Work desk' } },
+  about: { id: 'Tentang', en: 'About', kicker: { id: 'Buku di meja', en: 'The book on the desk' } },
+  projects: { id: 'Proyek', en: 'Projects', kicker: { id: 'Monitor utama', en: 'Main monitor' } },
   skills: { id: 'Keahlian', en: 'Skills', kicker: { id: 'Rak server', en: 'Server rack' } },
   certificates: { id: 'Sertifikat', en: 'Certificates', kicker: { id: 'Papan dinding', en: 'Wall board' } },
-  github: { id: 'GitHub', en: 'GitHub', kicker: { id: 'Rak buku', en: 'Bookshelf' } },
+  github: { id: 'GitHub', en: 'GitHub', kicker: { id: 'Terminal di meja', en: 'Desk terminal' } },
   contact: { id: 'Kontak', en: 'Contact', kicker: { id: 'Pintu studio', en: 'Studio door' } },
   world: { id: 'Perjalanan', en: 'Journey', kicker: { id: 'Jendela', en: 'Window' } },
 };
 const ORDER: HotspotId[] = ['about', 'projects', 'skills', 'certificates', 'github', 'contact', 'world'];
+
+
+const ICON_BG: Record<HotspotId, string> = {
+  about: 'linear-gradient(145deg,#5ea0ff,#2f5fd0)',
+  projects: 'linear-gradient(145deg,#ffb35c,#f0762b)',
+  skills: 'linear-gradient(145deg,#5fd08a,#1f9d55)',
+  certificates: 'linear-gradient(145deg,#ffd35c,#e8a13a)',
+  github: 'linear-gradient(145deg,#4a4a52,#17171c)',
+  contact: 'linear-gradient(145deg,#6fe3c1,#12b5a5)',
+  world: 'linear-gradient(145deg,#7cc7ff,#2f7fd0)',
+};
+function SectionIcon({ id }: { id: HotspotId }) {
+  const common = {
+    viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9,
+    strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true,
+  };
+  switch (id) {
+    case 'about': return (<svg {...common}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13Z" /><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" /><circle cx="12" cy="10" r="2.6" /></svg>);
+    case 'projects': return (<svg {...common}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /><path d="m10 8 4 2-4 2V8Z" fill="currentColor" stroke="none" /></svg>);
+    case 'skills': return (<svg {...common}><rect x="4" y="3" width="16" height="7" rx="2" /><rect x="4" y="14" width="16" height="7" rx="2" /><path d="M7.5 6.5h.01M7.5 17.5h.01M11 6.5h6M11 17.5h6" /></svg>);
+    case 'certificates': return (<svg {...common}><circle cx="12" cy="9" r="5.5" /><path d="m8.8 13.5-1.6 7 4.8-2.6 4.8 2.6-1.6-7" /><path d="m9.8 9 1.6 1.6L14.6 7.4" /></svg>);
+    case 'github': return (<svg {...common}><path d="m8 7-5 5 5 5M16 7l5 5-5 5" /></svg>);
+    case 'contact': return (<svg {...common}><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7 8 6 8-6" /></svg>);
+    case 'world': return (<svg {...common}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z" /></svg>);
+  }
+}
 
 const SKILLS: { title: { id: string; en: string }; desc: { id: string; en: string } }[] = [
   { title: { id: 'Infrastruktur & IT Support', en: 'Infrastructure & IT Support' }, desc: { id: 'Diagnosis, perawatan, dan menjaga sistem lab tetap hidup setiap hari.', en: 'Diagnosing, maintaining, and keeping lab systems alive every day.' } },
@@ -80,6 +106,10 @@ export default function StudioRoom() {
   const [, setFps] = useState(0);
   const [qualitySel, setQualitySel] = useState<'auto' | QualityTier>('auto');
   const [copied, setCopied] = useState(false);
+  const [entered, setEntered] = useState(false);
+  const [panelId, setPanelId] = useState<HotspotId | null>(null);
+  const [selectedProject, setSelectedProject] = useState(0);
+  const enteredRef = useRef(false);
 
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [projects, setProjects] = useState<GithubProject[]>(GITHUB_PROJECTS);
@@ -92,7 +122,11 @@ export default function StudioRoom() {
   useEffect(() => { activeRef.current = active; }, [active]);
 
   const openPanel = useCallback((id: HotspotId | null, push = true) => {
+    activeRef.current = id;
     setActive(id);
+    setPanelId(null); // panel waits for flight + object animation (engine onInfo)
+    setEntered(true);
+    enteredRef.current = true;
     setInteracted(true);
     engineRef.current?.focus(id);
     if (push) {
@@ -151,11 +185,16 @@ export default function StudioRoom() {
             setReady(true);
             const hash = window.location.hash.replace('#', '') as HotspotId;
             if (ORDER.includes(hash)) {
+              activeRef.current = hash;
               setActive(hash);
+              setEntered(true);
+              enteredRef.current = true;
               setInteracted(true);
               engineRef.current?.focus(hash);
             }
           },
+          onInfo: (id) => { if (activeRef.current === id) setPanelId(id); },
+          onScreenProject: (idx) => setSelectedProject(idx),
           onError: () => setFailed(true),
           onHover: (id) => setHover(id),
           onSelect: (id) => openPanel(id),
@@ -183,12 +222,47 @@ export default function StudioRoom() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* ---- live data into the 3D screens / book / terminal ---- */
+  useEffect(() => {
+    engineRef.current?.setData({
+      lang,
+      profile: {
+        name: profile.name,
+        role: lang === 'id' ? profile.primaryRole : (profile.primaryRoleEn || profile.primaryRole),
+        about: lang === 'id' ? profile.about : (profile.aboutEn || profile.about),
+        email: profile.email,
+        location: profile.location,
+        photo: profile.lanyardPhoto || undefined,
+      },
+      projects: projects.map((p) => ({ title: p.title, category: p.category[lang], tech: p.tech })),
+      certs: certs.map((c) => ({
+        title: (lang === 'id' ? c.title : (c.titleEn || c.title)) || c.name,
+        issuer: c.issuer, year: c.year,
+      })),
+      tech: tech.map((x) => x.label),
+      contrib,
+      world: world.map((w) => ({ title: w.title[lang], img: w.img })),
+      selectedProject,
+    });
+  }, [lang, profile, projects, certs, tech, contrib, world, selectedProject, ready]);
+
+  const enterRoom = useCallback((id: HotspotId | null) => {
+    setEntered(true);
+    enteredRef.current = true;
+    setInteracted(true);
+    if (id) openPanel(id);
+    else engineRef.current?.enter(null);
+  }, [openPanel]);
+
   /* ---- hash / back / keyboard ---- */
   useEffect(() => {
     const onPop = () => {
       const hash = window.location.hash.replace('#', '') as HotspotId;
       const id = ORDER.includes(hash) ? hash : null;
+      activeRef.current = id;
       setActive(id);
+      setPanelId(null);
+      if (id) { setEntered(true); enteredRef.current = true; }
       engineRef.current?.focus(id);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -228,8 +302,12 @@ export default function StudioRoom() {
       case 'projects':
         return (
           <>
-            {projects.map((p) => (
-              <article key={p.slug} className={styles.projectCard}>
+            {projects.map((p, i) => (
+              <article
+                key={p.slug}
+                className={`${styles.projectCard} ${i === selectedProject ? styles.projectSelected : ''}`}
+                onClick={() => setSelectedProject(i)}
+              >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`/projects/${p.slug}.webp`} alt={p.title} loading="lazy" />
                 <div>
@@ -365,7 +443,7 @@ export default function StudioRoom() {
       <div ref={streakRef} className={styles.streaks} aria-hidden="true" />
 
       {/* hotspot labels (projected by the engine) */}
-      {ready && !failed && !active && ORDER.map((id) => (
+      {ready && !failed && entered && !active && ORDER.map((id) => (
         <button
           key={id}
           type="button"
@@ -386,7 +464,7 @@ export default function StudioRoom() {
         </button>
       ))}
 
-      <header className={styles.header}>
+      {entered && (<header className={styles.header}>
         <div className={styles.brand}>
           <h1>{profile.shortName || 'M. Hilmi F.A.'}</h1>
           <p>{lang === 'id' ? 'Studio Lab · XII TJKT · IT/ICT' : 'Studio Lab · Grade 12 TJKT · IT/ICT'}</p>
@@ -395,26 +473,34 @@ export default function StudioRoom() {
           <button type="button" className={`${styles.pillBtn} ${styles.langBtn}`} aria-pressed={lang === 'id'} onClick={() => setLang('id')}>ID</button>
           <button type="button" className={`${styles.pillBtn} ${styles.langBtn}`} aria-pressed={lang === 'en'} onClick={() => setLang('en')}>EN</button>
         </div>
-      </header>
+      </header>)}
 
-      <nav className={styles.menu} aria-label={lang === 'id' ? 'Menu ruangan' : 'Room menu'}>
-        {ORDER.map((id) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={active === id}
-            onClick={() => openPanel(active === id ? null : id)}
-          >
-            {LABELS[id][lang]}
-          </button>
-        ))}
-      </nav>
+      {entered && !failed && (
+        <nav className={styles.dock} aria-label={lang === 'id' ? 'Menu ruangan' : 'Room menu'}>
+          {ORDER.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={styles.dockBtn}
+              aria-current={active === id}
+              aria-label={LABELS[id][lang]}
+              title={LABELS[id][lang]}
+              onClick={() => openPanel(active === id ? null : id)}
+            >
+              <span className={styles.squircle} style={{ background: ICON_BG[id] }}>
+                <SectionIcon id={id} />
+              </span>
+              <small>{LABELS[id][lang]}</small>
+            </button>
+          ))}
+        </nav>
+      )}
 
-      <div className={`${styles.hint} ${interacted || active ? styles.hintHidden : ''}`} aria-hidden="true">
+      <div className={`${styles.hint} ${!entered || interacted || active ? styles.hintHidden : ''}`} aria-hidden="true">
         {t('hint')}
       </div>
 
-      <label className={styles.quality}>
+      {entered && (<label className={styles.quality}>
         {t('quality')}
         <select
           value={qualitySel}
@@ -429,7 +515,7 @@ export default function StudioRoom() {
           <option value="medium">{t('medium')}</option>
           <option value="low">{t('low')}</option>
         </select>
-      </label>
+      </label>)}
 
       {/* panels: always in DOM (crawlable), one visible at a time */}
       <div className={styles.panelWrap}>
@@ -438,11 +524,11 @@ export default function StudioRoom() {
             key={id}
             id={`panel-${id}`}
             aria-label={LABELS[id][lang]}
-            aria-hidden={active !== id}
-            className={`${styles.panel} ${active === id ? styles.panelOpen : ''}`}
-            style={active === id ? undefined : { visibility: 'hidden' }}
+            aria-hidden={panelId !== id}
+            className={`${styles.panel} ${panelId === id ? styles.panelOpen : ''}`}
+            style={panelId === id ? undefined : { visibility: 'hidden' }}
           >
-            <button type="button" className={styles.backBtn} onClick={() => openPanel(null)} tabIndex={active === id ? 0 : -1}>
+            <button type="button" className={styles.backBtn} onClick={() => openPanel(null)} tabIndex={panelId === id ? 0 : -1}>
               {t('back')}
             </button>
             <div className={styles.panelHead}>
@@ -454,7 +540,7 @@ export default function StudioRoom() {
                 type="button"
                 className={styles.closeBtn}
                 aria-label={t('close')}
-                tabIndex={active === id ? 0 : -1}
+                tabIndex={panelId === id ? 0 : -1}
                 onClick={() => openPanel(null)}
               >
                 ✕
@@ -486,13 +572,58 @@ export default function StudioRoom() {
         </div>
       )}
 
-      {/* loading */}
-      <div className={`${styles.loading} ${ready || failed ? styles.loadingDone : ''}`} aria-hidden={ready || failed}>
-        <div className={styles.loadingCard}>
-          <div className={styles.mono}>H.</div>
-          <p>{t('loading')}</p>
-          <div className={styles.bar}><i style={{ width: `${Math.max(6, progress)}%` }} /></div>
-          <div className={styles.pct}>{progress}%</div>
+      {/* intro: blurred room behind, text + Apple-style icons first */}
+      <div
+        className={`${styles.intro} ${entered || failed ? styles.introDone : ''}`}
+        aria-hidden={entered || failed}
+      >
+        <div className={styles.introInner}>
+          <div className={styles.introLang}>
+            <button type="button" aria-pressed={lang === 'id'} onClick={() => setLang('id')}>Indonesia</button>
+            <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>English</button>
+          </div>
+          <p className={styles.introEyebrow}>Studio Lab</p>
+          <h2 className={styles.introName}>{profile.name}</h2>
+          <p className={styles.introRole}>
+            {lang === 'id' ? profile.primaryRole : (profile.primaryRoleEn || profile.primaryRole)}
+          </p>
+          <p className={styles.introBody}>
+            {lang === 'id'
+              ? 'Satu ruangan, tanpa scroll. Ketuk objeknya — buku, monitor, rak server — dan isinya terbuka langsung di tempat.'
+              : 'One room, no scrolling. Tap the objects — the book, the monitor, the server rack — and the content opens right where it lives.'}
+          </p>
+          <div className={styles.introIcons}>
+            {ORDER.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={styles.introIconBtn}
+                disabled={!ready}
+                onClick={() => enterRoom(id)}
+                aria-label={LABELS[id][lang]}
+              >
+                <span className={styles.squircle} style={{ background: ICON_BG[id] }}>
+                  <SectionIcon id={id} />
+                </span>
+                <small>{LABELS[id][lang]}</small>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={styles.enterBtn}
+            disabled={!ready}
+            onClick={() => enterRoom(null)}
+          >
+            {ready
+              ? (lang === 'id' ? 'Masuk ke ruangan' : 'Enter the room')
+              : `${t('loading')} ${progress}%`}
+          </button>
+          {!ready && (
+            <div className={styles.bar} style={{ marginTop: 16 }}>
+              <i style={{ width: `${Math.max(6, progress)}%` }} />
+            </div>
+          )}
         </div>
       </div>
     </main>
