@@ -27,15 +27,22 @@ const LABELS: Record<HotspotId, { id: string; en: string; kicker: { id: string; 
 const ORDER: HotspotId[] = ['about', 'projects', 'skills', 'certificates', 'github', 'contact', 'world'];
 
 
-const ICON_BG: Record<HotspotId, string> = {
-  about: 'linear-gradient(145deg,#5ea0ff,#2f5fd0)',
-  projects: 'linear-gradient(145deg,#ffb35c,#f0762b)',
-  skills: 'linear-gradient(145deg,#5fd08a,#1f9d55)',
-  certificates: 'linear-gradient(145deg,#ffd35c,#e8a13a)',
-  github: 'linear-gradient(145deg,#4a4a52,#17171c)',
-  contact: 'linear-gradient(145deg,#6fe3c1,#12b5a5)',
-  world: 'linear-gradient(145deg,#7cc7ff,#2f7fd0)',
-};
+
+/* Hilmi mark: geometric H whose crossbar is a network path ending in a node.
+   One blue accent (the node), ink stems, readable at 24px and 120px. */
+function Logo({ size = 40, dark = false }: { size?: number; dark?: boolean }) {
+  const ink = dark ? '#f5f1ea' : '#1c1a17';
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="Logo M. Hilmi F.A.">
+      <rect x="10" y="8" width="11" height="48" rx="2.5" fill={ink} />
+      <rect x="43" y="8" width="11" height="48" rx="2.5" fill={ink} />
+      <path d="M21 32h13l7-7" fill="none" stroke="#2f5fd0" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="43" cy="25" r="6.5" fill="#2f5fd0" />
+      <circle cx="43" cy="25" r="2.6" fill={dark ? '#1c1a17' : '#f5f1ea'} />
+    </svg>
+  );
+}
+
 function SectionIcon({ id }: { id: HotspotId }) {
   const common = {
     viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9,
@@ -466,8 +473,11 @@ export default function StudioRoom() {
 
       {entered && (<header className={styles.header}>
         <div className={styles.brand}>
-          <h1>{profile.shortName || 'M. Hilmi F.A.'}</h1>
-          <p>{lang === 'id' ? 'Studio Lab · XII TJKT · IT/ICT' : 'Studio Lab · Grade 12 TJKT · IT/ICT'}</p>
+          <span className={styles.brandMark}><Logo size={34} /></span>
+          <div>
+            <h1>{profile.shortName || 'M. Hilmi F.A.'}</h1>
+            <p>{lang === 'id' ? 'Studio Lab · XII TJKT · IT/ICT' : 'Studio Lab · Grade 12 TJKT · IT/ICT'}</p>
+          </div>
         </div>
         <div className={styles.tools}>
           <button type="button" className={`${styles.pillBtn} ${styles.langBtn}`} aria-pressed={lang === 'id'} onClick={() => setLang('id')}>ID</button>
@@ -487,7 +497,7 @@ export default function StudioRoom() {
               title={LABELS[id][lang]}
               onClick={() => openPanel(active === id ? null : id)}
             >
-              <span className={styles.squircle} style={{ background: ICON_BG[id] }}>
+              <span className={styles.squircle}>
                 <SectionIcon id={id} />
               </span>
               <small>{LABELS[id][lang]}</small>
@@ -578,19 +588,27 @@ export default function StudioRoom() {
         aria-hidden={entered || failed}
       >
         <div className={styles.introInner}>
-          <div className={styles.introLang}>
+          <div className={styles.introTop}>
+            <div className={styles.lockup}>
+              <Logo size={44} />
+              <div>
+                <strong>Studio Lab</strong>
+                <span>{lang === 'id' ? 'Portofolio interaktif' : 'Interactive portfolio'}</span>
+              </div>
+            </div>
+            <div className={styles.introLang}>
             <button type="button" aria-pressed={lang === 'id'} onClick={() => setLang('id')}>Indonesia</button>
-            <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>English</button>
+              <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>English</button>
+            </div>
           </div>
-          <p className={styles.introEyebrow}>Studio Lab</p>
           <h2 className={styles.introName}>{profile.name}</h2>
           <p className={styles.introRole}>
             {lang === 'id' ? profile.primaryRole : (profile.primaryRoleEn || profile.primaryRole)}
           </p>
           <p className={styles.introBody}>
             {lang === 'id'
-              ? 'Satu ruangan, tanpa scroll. Ketuk objeknya — buku, monitor, rak server — dan isinya terbuka langsung di tempat.'
-              : 'One room, no scrolling. Tap the objects — the book, the monitor, the server rack — and the content opens right where it lives.'}
+              ? 'Satu ruangan, tanpa scroll ke bawah. Ketuk buku, monitor, atau rak server, isinya terbuka langsung di tempat.'
+              : 'One room, no scrolling down. Tap the book, the monitor, or the server rack, and the content opens right where it lives.'}
           </p>
           <div className={styles.introIcons}>
             {ORDER.map((id) => (
@@ -602,7 +620,7 @@ export default function StudioRoom() {
                 onClick={() => enterRoom(id)}
                 aria-label={LABELS[id][lang]}
               >
-                <span className={styles.squircle} style={{ background: ICON_BG[id] }}>
+                <span className={styles.squircle}>
                   <SectionIcon id={id} />
                 </span>
                 <small>{LABELS[id][lang]}</small>
